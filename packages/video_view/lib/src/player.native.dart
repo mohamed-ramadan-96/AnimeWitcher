@@ -90,13 +90,16 @@ class VideoControllerImplementation extends VideoController {
                     final width = e['width'] as double;
                     final height = e['height'] as double;
                     final orientationValue = e['orientation'] as int? ?? 0;
+                    // Android may briefly report an empty video size while its
+                    // SurfaceProducer is recreated on rotation. Preserve the
+                    // last valid dimensions so VideoView keeps its Texture
+                    // attached until the native surface is ready again.
+                    if (width <= 0 || height <= 0) return;
                     if (orientation.value != orientationValue ||
                         width != videoSize.value.width ||
                         height != videoSize.value.height) {
                       orientation.value = orientationValue;
-                      videoSize.value = width > 0 && height > 0
-                          ? Size(width, height)
-                          : .zero;
+                      videoSize.value = Size(width, height);
                     }
                   }
                 } else if (eventName == 'position') {
