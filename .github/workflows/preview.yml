@@ -35,12 +35,12 @@ on:
         type: boolean
 
   push:
-    branches: [fix/download-manager-performance-v2, feature/cunny-upscaling, fix/android-portrait-video-surface]
+    branches: [fix/download-manager-performance-v2, feature/cunny-upscaling]
 
 jobs:
   android:
     name: Android Build
-    if: ${{ github.event_name == 'push' || github.event.inputs.build_android == 'true' }}
+    if: ${{ github.event.inputs.build_android == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
