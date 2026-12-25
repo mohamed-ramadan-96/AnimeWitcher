@@ -1,5 +1,7 @@
 name: Build Preview
 
+# Manual preview builds are available from the default branch; no automatic build on push to main.
+
 on:
   workflow_dispatch:
     inputs:
