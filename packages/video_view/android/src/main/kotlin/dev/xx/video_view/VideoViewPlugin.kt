@@ -654,31 +654,34 @@ class VideoController(
 		}
 	}
 
+	private fun publishVideoSize(videoSize: VideoSize = exoPlayer.videoSize) {
+		if (state == 0U) return
+		val width = (videoSize.width * videoSize.pixelWidthHeightRatio).roundToInt()
+		val height = videoSize.height
+		// ExoPlayer can briefly report an empty size while Android recreates a
+		// SurfaceProducer during a configuration/viewport change. Do not publish
+		// that transient zero: the Dart Texture widget treats it as no video and
+		// removes the texture, which can prevent the next frame from appearing.
+		if (width <= 0 || height <= 0) return
+
+		hasVideo = true
+		if (state > 2U && keepScreenOn) {
+			plugin.requestKeepScreenOn(id, true)
+		}
+		subSurfaceProducer.setSize(width, height)
+		val rotation = exoPlayer.videoFormat?.rotationDegrees ?: 0
+		// We send raw dimensions and rotation. The Dart layer handles swapping.
+		eventSink?.success(mapOf(
+			"event" to "videoSize",
+			"orientation" to rotation / 90,
+			"width" to width.toFloat(),
+			"height" to height.toFloat()
+		))
+	}
+
 	override fun onVideoSizeChanged(videoSize: VideoSize) {
 		super.onVideoSizeChanged(videoSize)
-		if (state > 0U) {
-			val width = (videoSize.width * videoSize.pixelWidthHeightRatio).roundToInt()
-			val height = videoSize.height
-			val rotation = exoPlayer.videoFormat?.rotationDegrees ?: 0
-			val newHasVideo = width > 0 && height > 0
-			if (newHasVideo != hasVideo) {
-				hasVideo = newHasVideo
-				if (state > 2U && keepScreenOn) {
-					plugin.requestKeepScreenOn(id, hasVideo)
-				}
-			}
-			if (hasVideo) {
-				subSurfaceProducer.setSize(width, height)
-			}
-
-			// We send raw dimensions and rotation. The Dart layer will handle swapping if needed.
-			eventSink?.success(mapOf(
-				"event" to "videoSize",
-				"orientation" to rotation / 90,
-				"width" to width.toFloat(),
-				"height" to height.toFloat()
-			))
-		}
+		publishVideoSize(videoSize)
 	}
 
 	override fun onCues(cueGroup: CueGroup) {
@@ -695,6 +698,8 @@ class VideoController(
 
 	override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
 		eventSink = events
+		// EventChannel listeners may attach after the initial video-size event.
+		publishVideoSize()
 	}
 
 	override fun onCancel(arguments: Any?) {
@@ -703,6 +708,9 @@ class VideoController(
 
 	override fun onSurfaceAvailable() {
 		exoPlayer.setVideoSurface(surfaceProducer.surface)
+		// Re-announce the current dimensions after the Android surface returns.
+		// No media reload or seek is needed; ExoPlayer keeps the active session.
+		publishVideoSize()
 	}
 
 	override fun onSurfaceCleanup() {
