@@ -408,6 +408,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     // The pinned Android plugin tears down the old WID and seeks when it
     // changes SurfaceProducer size. Never do this to a live/nonseekable feed.
     if (Platform.isAndroid) {
+      // A downscaled surface (portrait/inline player) wedges mpv's direct
+      // MediaCodec interop (hwdec=auto): playback stalls with no audio or
+      // picture until the player expands to a native-size surface. Keep the
+      // decoded-size surface and let Flutter scale the texture instead; the
+      // Lanczos downscale is only a quality optimisation. Not recording the
+      // write lets a later expand re-evaluate and resize normally.
+      if (target.width < decoded.width) return;
       if (state.isLive ||
           (await native.getProperty('seekable')).trim() != 'yes')
         return;
