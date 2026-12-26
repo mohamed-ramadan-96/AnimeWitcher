@@ -22,8 +22,9 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../../core/utils/responsive_breakpoints.dart';
+import '../../../../core/providers/device_info_provider.dart';
 
 /// Paints the TV focus ring around [child] while a descendant holds focus.
 ///
@@ -41,7 +42,7 @@ import '../../../../core/utils/responsive_breakpoints.dart';
 /// and the white halo read, on dark glass the white halo reads, and on a
 /// light surface the black line reads. [ringColor] is kept for call-site
 /// compatibility but no longer decides visibility.
-class DetailsTvFocusRing extends StatefulWidget {
+class DetailsTvFocusRing extends ConsumerStatefulWidget {
   const DetailsTvFocusRing({
     super.key,
     required this.borderRadius,
@@ -59,15 +60,52 @@ class DetailsTvFocusRing extends StatefulWidget {
   final Widget child;
 
   @override
-  State<DetailsTvFocusRing> createState() => _DetailsTvFocusRingState();
+  ConsumerState<DetailsTvFocusRing> createState() =>
+      _DetailsTvFocusRingState();
 }
 
-class _DetailsTvFocusRingState extends State<DetailsTvFocusRing> {
+class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
+  // Own node + hasFocus listener: hasFocus is true while any descendant
+  // holds primary focus, which is exactly the passive-observer semantics
+  // the ring needs, independent of Focus.onFocusChange delivery details.
+  final FocusNode _node = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
   bool _focused = false;
 
   @override
+  void initState() {
+    super.initState();
+    _node.addListener(_syncFocus);
+  }
+
+  void _syncFocus() {
+    final focused = _node.hasFocus;
+    if (focused != _focused && mounted) {
+      setState(() => _focused = focused);
+    }
+  }
+
+  @override
+  void dispose() {
+    _node.removeListener(_syncFocus);
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final show = _focused && context.isTv;
+    // Gate on the real leanback device profile, NOT the context.isTv
+    // heuristic (directional navigation mode / zero top padding): on the
+    // user's Haier TV that heuristic is false while leanback is true, so
+    // traversal (profile-gated) moved focus but the ring never painted.
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv ?? false,
+      ),
+    );
+    final show = _focused && isTv;
     Widget child = widget.child;
     if (widget.scaleOnFocus) {
       child = AnimatedScale(
@@ -77,59 +115,54 @@ class _DetailsTvFocusRingState extends State<DetailsTvFocusRing> {
         child: child,
       );
     }
+    final corner = widget.borderRadius.topLeft.x;
     return Focus(
+      focusNode: _node,
       canRequestFocus: false,
       skipTraversal: true,
       includeSemantics: false,
-      onFocusChange: (focused) {
-        if (focused != _focused) setState(() => _focused = focused);
-      },
-      child: CustomPaint(
-        foregroundPainter: show
-            ? _DetailsTvFocusRingPainter(borderRadius: widget.borderRadius)
-            : null,
-        child: child,
+      // Plain Stack + bordered boxes outside the child's bounds: no
+      // painter, no clip, nothing that can cover or hide the child.
+      // White outer line reads on dark glass/backdrop, black inner line
+      // reads on the yellow fill; both cannot vanish at once.
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          child,
+          if (show) ...[
+            Positioned.fill(
+              left: -6,
+              top: -6,
+              right: -6,
+              bottom: -6,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(corner + 6),
+                    border: Border.all(color: Colors.white, width: 3.5),
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(
+              left: -2.5,
+              top: -2.5,
+              right: -2.5,
+              bottom: -2.5,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(corner + 2.5),
+                    border: Border.all(color: Colors.black, width: 3),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
-}
-
-/// White outer line + black inner line, both outside the child's bounds so
-/// no fill (yellow primary, dark glass, artwork) can swallow them and no
-/// clip inside the child can cut them off.
-class _DetailsTvFocusRingPainter extends CustomPainter {
-  const _DetailsTvFocusRingPainter({required this.borderRadius});
-
-  final BorderRadius borderRadius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final corner = borderRadius.topLeft.x;
-    // Inner black line hugging the edge: reads on the yellow fill.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect.inflate(2), Radius.circular(corner + 2)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = const Color(0xFF000000),
-    );
-    // Outer white halo: reads on dark glass and the dark backdrop.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        rect.inflate(5.5),
-        Radius.circular(corner + 5.5),
-      ),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.5
-        ..color = const Color(0xFFFFFFFF),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _DetailsTvFocusRingPainter oldDelegate) =>
-      oldDelegate.borderRadius != borderRadius;
 }
 
 /// One focusable stop, in page-content coordinates.

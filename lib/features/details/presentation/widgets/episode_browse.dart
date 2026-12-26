@@ -146,12 +146,20 @@ class EpisodeBrowseBar extends StatelessWidget {
           labelStyle: TextStyle(
             fontFamily: theme.textTheme.labelLarge?.fontFamily,
             fontSize: 13,
+            fontWeight: FontWeight.w600,
             color: filter == value ? colors.primary : colors.onSurface,
           ),
+                // Explicit fill + readable outline: the theme chip fill is
+                // near-black on the near-black page and the old 0.16-alpha
+                // side vanished at TV distance, leaving only the selected
+                // chip's yellow outline visible.
+                backgroundColor: colors.surfaceContainerHighest,
+                selectedColor: colors.primary.withValues(alpha: 0.18),
                 side: BorderSide(
                   color: filter == value
                       ? colors.primary
-                      : colors.onSurfaceVariant.withValues(alpha: 0.16),
+                      : colors.onSurfaceVariant.withValues(alpha: 0.45),
+                  width: filter == value ? 1.5 : 1,
                 ),
                 shape: const StadiumBorder(),
               ),
