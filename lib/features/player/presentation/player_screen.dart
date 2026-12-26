@@ -408,6 +408,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     // The pinned Android plugin tears down the old WID and seeks when it
     // changes SurfaceProducer size. Never do this to a live/nonseekable feed.
     if (Platform.isAndroid) {
+      // Android TV (e.g. MediaTek MT9676/Mali-G52 sets): resizing the
+      // surface to the 1920x1080 UI size corrupts presentation — audio
+      // plays but the picture is black with glitch bands, at every source
+      // quality and with hardware decoding on or off. Keep the
+      // decoded-size surface and let Flutter scale the texture; the
+      // Lanczos resize is only a quality optimisation.
+      final isTv =
+          _isTv ||
+          (ref.read(deviceProfileProvider).asData?.value.isTv ?? false);
+      if (isTv) return;
       // A downscaled surface (portrait/inline player) wedges mpv's direct
       // MediaCodec interop (hwdec=auto): playback stalls with no audio or
       // picture until the player expands to a native-size surface. Keep the
