@@ -5,6 +5,7 @@ import '../../../../core/utils/localized_text.dart';
 import '../../../../shared/widgets/animated_sort_menu_button.dart';
 import '../../../../shared/widgets/apple_liquid_glass.dart';
 import 'details_hero_actions.dart';
+import 'details_tv_focus.dart';
 
 /// Builds the destructive item shown when a title is assigned to a list.
 AppleNativeMenuItem buildDetailsRemoveFromListMenuItem(
@@ -124,7 +125,12 @@ class DetailsHeroLibraryMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return PopupMenuButton<String>(
+    // The pill inside has no tap of its own; the menu button owns focus,
+    // and its default overlay is invisible over the glass fill. The ring
+    // wraps the button so Add to list shows focus like every other stop.
+    return DetailsTvFocusRing(
+      borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
+      child: PopupMenuButton<String>(
       tooltip: appText(context, english: 'Choose list', arabic: 'اختر قائمة'),
       borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
       padding: EdgeInsets.zero,
@@ -174,6 +180,7 @@ class DetailsHeroLibraryMenu extends StatelessWidget {
               ? foregroundColor ?? colors.onSurface
               : colors.primary,
         ),
+      ),
       ),
     );
   }

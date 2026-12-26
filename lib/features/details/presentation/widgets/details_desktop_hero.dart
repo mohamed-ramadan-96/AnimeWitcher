@@ -48,6 +48,7 @@ class DetailsDesktopHero extends ConsumerWidget {
     this.manga = false,
     this.showPoster = false,
     this.compact = false,
+    this.scrollController,
     // Kept for backwards compatibility with callers that still pass it,
     // but it's no longer used now that [DetailsActionButtons] is removed
     // from the desktop layout.
@@ -115,6 +116,11 @@ class DetailsDesktopHero extends ConsumerWidget {
   /// name, the actions and the story, then everything else — at a phone's
   /// size, with narrow margins and a smaller poster and title.
   final bool compact;
+
+  /// Optional page scroll controller. The anime details page supplies one
+  /// so its TV traversal can order rows by content position and reveal
+  /// unbuilt sections; other callers keep the implicit controller.
+  final ScrollController? scrollController;
 
   double get _side => compact ? 16 : 60;
 
@@ -467,11 +473,13 @@ class DetailsDesktopHero extends ConsumerWidget {
           child: lazy == null
               ? SingleChildScrollView(
                   key: const PageStorageKey<String>('desktop-details-info-tab'),
+                  controller: scrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
                   child: page,
                 )
               : CustomScrollView(
                   key: const PageStorageKey<String>('desktop-details-info-tab'),
+                  controller: scrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: <Widget>[
                     SliverToBoxAdapter(child: RepaintBoundary(child: page)),

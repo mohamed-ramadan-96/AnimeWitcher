@@ -10,10 +10,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/utils/catalog_text_direction.dart';
+import '../../../../core/utils/responsive_breakpoints.dart';
 import '../../../../core/utils/localized_text.dart';
 import '../../../../shared/widgets/apple_liquid_glass.dart';
 import '../../../../shared/widgets/dpad_text_field_exit.dart';
 import 'details_hero_actions.dart';
+import 'details_tv_focus.dart';
 import 'episode_search_query.dart';
 
 export 'episode_search_query.dart';
@@ -27,9 +29,13 @@ final ValueNotifier<String> episodeSearchQuery = ValueNotifier<String>('');
 
 /// A glyph that opens into a field, and closes again when left empty.
 class EpisodeSearchButton extends StatefulWidget {
-  const EpisodeSearchButton({super.key, this.height = 38, this.query})
-    : _forChapters = false,
-      fieldKey = null;
+  const EpisodeSearchButton({
+    super.key,
+    this.height = 38,
+    this.query,
+    this.onDirectionalExit,
+  }) : _forChapters = false,
+       fieldKey = null;
 
   /// Use the same control and interactions for a manga's chapter list.
   const EpisodeSearchButton.chapters({
@@ -37,11 +43,16 @@ class EpisodeSearchButton extends StatefulWidget {
     this.height = 38,
     required ValueNotifier<String> query,
     this.fieldKey,
+    this.onDirectionalExit,
   }) : query = query,
        _forChapters = true;
 
   final double height;
   final Key? fieldKey;
+
+  /// TV row-walk for Up/Down out of the field, supplied by the details
+  /// page. Null (manga chapters, phone) keeps the geometric exit.
+  final bool Function(TraversalDirection)? onDirectionalExit;
   final bool _forChapters;
 
   /// The search belongs to one details route, not every route on the stack.
@@ -57,12 +68,27 @@ class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
   // the first matching episode) instead of sitting on the caret. Escape is
   // left to the ancestor handler below, which closes the search.
   late final _focusNode = FocusNode(
-    onKeyEvent: (node, event) => handleDpadTextFieldExit(
-      node,
-      event,
-      directional: true,
-      value: _controller.value,
-    ),
+    onKeyEvent: (node, event) {
+      // On the details page, Up/Down walk its deterministic TV rows; the
+      // geometric exit could leap over the episode controls.
+      final exit = widget.onDirectionalExit;
+      if (exit != null && event is KeyDownEvent) {
+        final direction = switch (event.logicalKey) {
+          LogicalKeyboardKey.arrowUp => TraversalDirection.up,
+          LogicalKeyboardKey.arrowDown => TraversalDirection.down,
+          _ => null,
+        };
+        if (direction != null && exit(direction)) {
+          return KeyEventResult.handled;
+        }
+      }
+      return handleDpadTextFieldExit(
+        node,
+        event,
+        directional: true,
+        value: _controller.value,
+      );
+    },
   );
   final _launcherFocus = FocusNode(debugLabel: 'Catalog search launcher');
   // Do not share the details page's vertical PageStorage scroll offset with
@@ -168,6 +194,7 @@ class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
           color: _open && _focusNode.hasFocus
               ? colors.primary
               : colors.onSurfaceVariant.withValues(alpha: 0.12),
+          width: _open && _focusNode.hasFocus && context.isTv ? 3 : 1,
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: height),
@@ -191,22 +218,25 @@ class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
                   child: Semantics(
                     button: true,
                     label: label,
-                    child: Material(
-                      color: Colors.transparent,
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        focusNode: _launcherFocus,
+                    child: DetailsTvFocusRing(
+                      borderRadius: BorderRadius.circular(height / 2),
+                      child: Material(
+                        color: Colors.transparent,
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          focusNode: _launcherFocus,
                         onTap: () {
                           setState(() => _open = true);
                           _focusNode.requestFocus();
                         },
-                        child: SizedBox.square(
-                          dimension: height,
-                          child: Icon(
-                            Icons.search_rounded,
-                            size: 18,
-                            color: colors.onSurfaceVariant,
+                          child: SizedBox.square(
+                            dimension: height,
+                            child: Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ),
@@ -278,9 +308,14 @@ class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
                 onSubmitted: (_) {
                   // A remote's Search lands on the first match below; touch
                   // keeps the old behaviour of just closing the keyboard.
+                  final exit = widget.onDirectionalExit;
+                  final moved =
+                      exit != null
+                      ? exit(TraversalDirection.down)
+                      : _focusNode.focusInDirection(TraversalDirection.down);
                   if (FocusManager.instance.highlightMode !=
                           FocusHighlightMode.traditional ||
-                      !_focusNode.focusInDirection(TraversalDirection.down)) {
+                      !moved) {
                     _focusNode.unfocus();
                   }
                 },
@@ -293,13 +328,19 @@ class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
               english: widget._forChapters ? 'Clear chapter search' : 'Clear',
               arabic: widget._forChapters ? 'مسح بحث الفصول' : 'مسح',
             ),
-            child: IconButton(
-              onPressed: _close,
+            child: DetailsTvFocusRing(
+              borderRadius: BorderRadius.circular(22),
+              child: IconButton(
+                onPressed: _close,
               iconSize: 17,
               visualDensity: VisualDensity.standard,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-              icon: Icon(Icons.close_rounded, color: colors.onSurfaceVariant),
+                icon: Icon(
+                  Icons.close_rounded,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
             ),
           ),
         ],

@@ -604,7 +604,9 @@ class EpisodeCard extends HookConsumerWidget {
                             ? 0.1
                             : 0.5,
                       ),
-                width: isSelected || isFocused.value ? _focusedBorderWidth : 1,
+                width: isSelected || isFocused.value
+                    ? (isTv ? 3 : _focusedBorderWidth)
+                    : 1,
               ),
             ),
             clipBehavior: Clip.antiAlias,
@@ -1019,7 +1021,7 @@ class _FocusableActionWrapperState extends State<_FocusableActionWrapper> {
           color: _focused ? primary.withValues(alpha: 0.22) : null,
           border: Border.all(
             color: _focused ? primary : Colors.transparent,
-            width: 2,
+            width: context.isTv ? 3 : 2,
           ),
         ),
         child: widget.child,

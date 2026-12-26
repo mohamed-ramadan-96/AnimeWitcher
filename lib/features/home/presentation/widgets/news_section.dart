@@ -63,9 +63,7 @@ class NewsSection extends StatelessWidget {
                 // 200 content + a ten-point gap inside each fixed stride.
                 stride: 210,
                 gap: 10,
-                inset: context.isTv
-                    ? 48
-                    : isDesktop
+                inset: isDesktop
                     ? LayoutConstants.dashboardContentPadding
                     : LayoutConstants.spacingMd,
                 itemBuilder: (context, index) {

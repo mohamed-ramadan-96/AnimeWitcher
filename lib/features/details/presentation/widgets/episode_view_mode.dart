@@ -15,6 +15,7 @@ import '../../../../core/storage/storage_service.dart';
 import '../../../../core/utils/localized_text.dart';
 import '../../../../shared/widgets/apple_liquid_glass.dart';
 import 'details_hero_actions.dart';
+import 'details_tv_focus.dart';
 
 enum EpisodeViewMode { list, rail, grid }
 
@@ -147,21 +148,24 @@ class _ModeButton extends ConsumerWidget {
         button: true,
         selected: selected,
         label: tooltip,
-        child: Material(
-          // The chosen one is filled rather than merely brighter: three
-          // glyphs of the same colour gave no answer to which was on.
-          color: selected ? colors.onSurface : Colors.transparent,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
+        child: DetailsTvFocusRing(
+          borderRadius: BorderRadius.circular(size / 2),
+          child: Material(
+            // The chosen one is filled rather than merely brighter: three
+            // glyphs of the same colour gave no answer to which was on.
+            color: selected ? colors.onSurface : Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
             onTap: () =>
                 ref.read(episodeViewModeProvider.notifier).select(mode),
-            child: SizedBox.square(
-              dimension: size,
-              child: Icon(
-                icon,
-                size: 18,
-                color: selected ? colors.surface : colors.onSurfaceVariant,
+              child: SizedBox.square(
+                dimension: size,
+                child: Icon(
+                  icon,
+                  size: 18,
+                  color: selected ? colors.surface : colors.onSurfaceVariant,
+                ),
               ),
             ),
           ),

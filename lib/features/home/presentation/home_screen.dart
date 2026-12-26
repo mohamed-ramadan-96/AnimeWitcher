@@ -423,7 +423,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // TV D-pad sequence: menu -> hero -> Play -> each section's rail ->
+  // TV D-pad sequence: hero -> Play -> each section's rail ->
   // next section's rail ... Header actions (view-all, clear) are
   // asymmetric: Down from the row above SKIPS the header and lands on
   // the section's cards, Up from those cards lands on the header
@@ -734,15 +734,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           return;
         }
       }
-      // Scrolled to the limit and no further row exists: Up lands on the
-      // menu button, Down falls through to the dock geometrically.
+      // Scrolled to the limit and no further row exists: Down falls
+      // through to the dock geometrically; Up stays put (there is no
+      // menu button on TV — the dock carries it).
       if (!mounted) return;
       if (down) {
         FocusManager.instance.primaryFocus?.focusInDirection(
           TraversalDirection.down,
         );
-      } else {
-        _menuFocusNode.requestFocus();
       }
     } finally {
       _tvNavInFlight = false;
@@ -780,8 +779,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
     if (!down) {
-      // Above the first row is the menu button (the hero's own Up also
-      // lands there); scroll-reveal only if sections above are unbuilt.
+      // Above the first row there is nothing on TV (no menu button;
+      // the dock carries it): scroll-reveal only if sections above
+      // are unbuilt, otherwise stay put.
       if (_scrollController.hasClients &&
           _scrollController.offset >
               _scrollController.position.minScrollExtent + 1 &&
@@ -790,8 +790,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           down: false,
           fromContentTop: current.contentTop,
         ).ignore();
-      } else {
-        _menuFocusNode.requestFocus();
       }
       return;
     }
@@ -819,9 +817,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             _scrollController.position.maxScrollExtent - 1) {
       _scrollAndMoveHomeFocus(down: true, fromContentTop: -double.infinity)
           .ignore();
-    } else {
-      _menuFocusNode.focusInDirection(TraversalDirection.down);
     }
+    // No built row and nothing more to reveal: leave focus where it
+    // is rather than sending it to a removed stop.
   }
 
   KeyEventResult _onHomeKeyEvent(FocusNode _, KeyEvent event) {
@@ -940,25 +938,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 // panel stays empty (and unbuilt) on phones.
                 if (_isTv)
                   Positioned(
-                    left: 48,
-                    right: 48,
+                    left: 24,
+                    right: 24,
                     bottom: TvFocusInfoPanel.bottomOffset,
                     child: TvFocusInfoPanel(notifier: _tvInfoNotifier),
                   ),
                 // The side menu's button, over the artwork in the corner
-                // the menu comes from; nothing in the other layouts. On
-                // TV it is the first stop of the D-pad sequence: Up from
-                // the hero lands here, Down returns to the hero/content.
-                Positioned(
-                  top: MediaQuery.viewPaddingOf(context).top + 8,
-                  left: 12,
-                  child: AppSideMenuButton(
-                    overArtwork: true,
-                    isTv: _isTv,
-                    focusNode: _menuFocusNode,
-                    onNavigateDown: _focusFirstHomeRow,
+                // the menu comes from. Not on TV: the dock already
+                // carries the menu, so the corner button is removed
+                // entirely there (no dead D-pad stop).
+                if (!_isTv)
+                  Positioned(
+                    top: MediaQuery.viewPaddingOf(context).top + 8,
+                    left: 12,
+                    child: AppSideMenuButton(
+                      overArtwork: true,
+                      focusNode: _menuFocusNode,
+                      onNavigateDown: _focusFirstHomeRow,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1210,7 +1208,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         focusNode: _heroFocusNode,
         onTap: (item) => item.openDetails(context),
         onPlay: (item) => item.openDetails(context, autoPlay: true),
-        onNavigateUp: () => _menuFocusNode.requestFocus(),
+        // On TV Up from the hero stays put: no corner menu button
+        // there (the dock carries the menu).
+        onNavigateUp: _isTv ? () {} : () => _menuFocusNode.requestFocus(),
         onNavigateDown: () => _moveHomeFocus(down: true),
       ),
     );

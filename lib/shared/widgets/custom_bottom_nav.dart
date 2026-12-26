@@ -115,7 +115,9 @@ class CustomBottomNavBar extends StatelessWidget {
             padding: const EdgeInsets.all(6),
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular((dockHeight - 12) / 2),
+                // Concentric with the cells' 26dp radius at this
+                // 6dp inset, so selected and focused shapes agree.
+                borderRadius: BorderRadius.circular(20),
                 color: colorScheme.primary.withValues(alpha: 0.15),
               ),
             ),
@@ -153,13 +155,13 @@ class CustomBottomNavBar extends StatelessWidget {
           ),
         ),
       if (showMenu)
+        // Fills its cell exactly like a tab cell, so the menu's
+        // selection/focus shape matches the other tabs.
         Expanded(
-          child: Center(
-            child: AppSideMenuButton(
-              inNavigationBar: true,
-              isTv: isTv,
-              focusNode: menuFocusNode,
-            ),
+          child: AppSideMenuButton(
+            inNavigationBar: true,
+            isTv: isTv,
+            focusNode: menuFocusNode,
           ),
         ),
     ];

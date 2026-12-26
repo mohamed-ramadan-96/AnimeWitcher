@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import 'details_tv_focus.dart';
 
 /// 1–10 star bar matching APK `ScaleRatingBar`: filled/empty gold stars.
 /// Leftmost star is 1 and rightmost is 10 even on an RTL page. Only the
@@ -241,11 +242,14 @@ class _StarButton extends StatelessWidget {
       button: enabled,
       selected: selected,
       label: '$index',
-      child: InkWell(
-        onTap: enabled ? onPressed : null,
-        onHover: onHover,
-        customBorder: const CircleBorder(),
-        child: child,
+      child: DetailsTvFocusRing(
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          onTap: enabled ? onPressed : null,
+          onHover: onHover,
+          customBorder: const CircleBorder(),
+          child: child,
+        ),
       ),
     );
   }

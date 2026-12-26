@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/utils/localized_text.dart';
 import '../../../../shared/widgets/custom_widgets.dart';
+import 'details_tv_focus.dart';
 
 class EpisodeSelectionDock extends StatelessWidget {
   const EpisodeSelectionDock({
@@ -59,27 +60,34 @@ class EpisodeSelectionDock extends StatelessWidget {
                           ),
                         ),
                       ),
-                      buildBatchSelectionCompactClearButton(
-                        context,
-                        onPressed: onClear,
+                      DetailsTvFocusRing(
+                        borderRadius: BorderRadius.circular(999),
+                        child: buildBatchSelectionCompactClearButton(
+                          context,
+                          onPressed: onClear,
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 4),
                   SizedBox(
                     width: double.infinity,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(42),
-                      ),
-                      key: const ValueKey('batch-download-episodes'),
-                      onPressed: onDownload,
-                      icon: const Icon(Icons.download_rounded),
-                      label: Text(
-                        appText(
-                          context,
-                          english: 'Download $selectedCount',
-                          arabic: 'تنزيل $selectedCount حلقة',
+                    child: DetailsTvFocusRing(
+                      borderRadius: BorderRadius.circular(999),
+                      ringColor: colors.onPrimary,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(42),
+                        ),
+                        key: const ValueKey('batch-download-episodes'),
+                        onPressed: onDownload,
+                        icon: const Icon(Icons.download_rounded),
+                        label: Text(
+                          appText(
+                            context,
+                            english: 'Download $selectedCount',
+                            arabic: 'تنزيل $selectedCount حلقة',
+                          ),
                         ),
                       ),
                     ),
@@ -88,38 +96,47 @@ class EpisodeSelectionDock extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: buildBatchSelectionStateActionButton(
-                          label: appText(
-                            context,
-                            english: 'Watched',
-                            arabic: 'تمت مشاهدته',
+                        child: DetailsTvFocusRing(
+                          borderRadius: BorderRadius.circular(12),
+                          child: buildBatchSelectionStateActionButton(
+                            label: appText(
+                              context,
+                              english: 'Watched',
+                              arabic: 'تمت مشاهدته',
+                            ),
+                            icon: Icons.visibility_rounded,
+                            outlined: false,
+                            onPressed: () => onSetWatched(true),
                           ),
-                          icon: Icons.visibility_rounded,
-                          outlined: false,
-                          onPressed: () => onSetWatched(true),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: buildBatchSelectionStateActionButton(
-                          label: appText(
-                            context,
-                            english: 'Unwatched',
-                            arabic: 'غير مشاهدة',
+                        child: DetailsTvFocusRing(
+                          borderRadius: BorderRadius.circular(12),
+                          child: buildBatchSelectionStateActionButton(
+                            label: appText(
+                              context,
+                              english: 'Unwatched',
+                              arabic: 'غير مشاهدة',
+                            ),
+                            icon: Icons.visibility_off_rounded,
+                            outlined: true,
+                            onPressed: () => onSetWatched(false),
                           ),
-                          icon: Icons.visibility_off_rounded,
-                          outlined: true,
-                          onPressed: () => onSetWatched(false),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      buildBatchSelectionSelectAllButton(
-                        tooltip: appText(
-                          context,
-                          english: 'Select all episodes',
-                          arabic: 'تحديد جميع الحلقات',
+                      DetailsTvFocusRing(
+                        borderRadius: BorderRadius.circular(999),
+                        child: buildBatchSelectionSelectAllButton(
+                          tooltip: appText(
+                            context,
+                            english: 'Select all episodes',
+                            arabic: 'تحديد جميع الحلقات',
+                          ),
+                          onPressed: onSelectAll,
                         ),
-                        onPressed: onSelectAll,
                       ),
                     ],
                   ),

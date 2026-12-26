@@ -24,6 +24,7 @@ import 'episode_search.dart';
 import 'episode_view_mode.dart';
 import 'desktop_episode_loading.dart';
 import 'details_hero_actions.dart';
+import 'details_tv_focus.dart';
 import 'details_rotating_arrow.dart';
 
 import 'package:animewitcher/shared/widgets/apple_liquid_glass.dart';
@@ -396,7 +397,9 @@ class DetailsSeasonListWrapper extends ConsumerWidget {
         itemBuilder: (context, index) {
           final s = seasons[index];
           final isSelected = s == selectedSeason;
-          return FilterChip(
+          return DetailsTvFocusRing(
+            borderRadius: BorderRadius.circular(999),
+            child: FilterChip(
             label: Text(AppLocalizations.of(context)!.seasonWithNumber(s)),
             selected: isSelected,
             onSelected: (_) => ref
@@ -405,10 +408,11 @@ class DetailsSeasonListWrapper extends ConsumerWidget {
             backgroundColor: isSelected
                 ? Theme.of(context).colorScheme.primaryContainer
                 : null,
-            labelStyle: TextStyle(
-              color: isSelected
-                  ? Theme.of(context).colorScheme.onPrimaryContainer
-                  : null,
+              labelStyle: TextStyle(
+                color: isSelected
+                    ? Theme.of(context).colorScheme.onPrimaryContainer
+                    : null,
+              ),
             ),
           );
         },
@@ -680,6 +684,9 @@ class SliverDetailsEpisodeList extends HookConsumerWidget {
   final Offset transitionOffset;
   final EpisodeBrowseState? browseState;
   final ValueNotifier<String>? search;
+
+  /// TV row-walk exit for the search field; null keeps geometric exit.
+  final bool Function(TraversalDirection)? onDirectionalExit;
   final bool showRangeMenu;
   final Widget? seasonSelector;
 
@@ -696,6 +703,7 @@ class SliverDetailsEpisodeList extends HookConsumerWidget {
     this.transitionOffset = Offset.zero,
     this.browseState,
     this.search,
+    this.onDirectionalExit,
     this.showRangeMenu = true,
     this.seasonSelector,
     this.bodyPlaceholder,
@@ -762,7 +770,10 @@ class SliverDetailsEpisodeList extends HookConsumerWidget {
                     visible: presentation.showLanguageToggle,
                     selected: presentation.selectedDubStatus,
                   ),
-                  EpisodeSearchButton(query: search),
+                  EpisodeSearchButton(
+                    query: search,
+                    onDirectionalExit: onDirectionalExit,
+                  ),
                 ],
               ),
               trailing: DetailsEpisodeSortButton(itemUrl: itemUrl),
@@ -909,6 +920,8 @@ Widget buildDetailsSortToggle(
             color: Theme.of(context).colorScheme.onSurfaceVariant
                 .withValues(alpha: 0.12),
           ),
+          child: DetailsTvFocusRing(
+          borderRadius: BorderRadius.circular(20),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
@@ -925,6 +938,7 @@ Widget buildDetailsSortToggle(
               ),
             ),
           ),
+        ),
         ),
       ),
     ),
@@ -993,11 +1007,11 @@ class _LanguageButtonState extends State<_LanguageButton> {
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: _isFocused
-                    ? colors.onSurface
+                    ? (context.isTv ? colors.primary : colors.onSurface)
                     : (widget.isSelected
                           ? colors.primary.withValues(alpha: 80 / 255)
                           : Colors.transparent),
-                width: _isFocused ? 2 : 1,
+                width: _isFocused ? (context.isTv ? 3 : 2) : 1,
               ),
             ),
             child: Text(
@@ -1027,6 +1041,9 @@ class DetailsDesktopEpisodeColumn extends HookConsumerWidget {
   final bool isMovie;
   final EpisodeBrowseState? browseState;
   final ValueNotifier<String>? search;
+
+  /// TV row-walk exit for the search field; null keeps geometric exit.
+  final bool Function(TraversalDirection)? onDirectionalExit;
   final bool showRangeMenu;
   final Widget? seasonSelector;
   final Widget? bodyPlaceholder;
@@ -1038,6 +1055,7 @@ class DetailsDesktopEpisodeColumn extends HookConsumerWidget {
     required this.isMovie,
     this.browseState,
     this.search,
+    this.onDirectionalExit,
     this.showRangeMenu = true,
     this.seasonSelector,
     this.bodyPlaceholder,
@@ -1144,7 +1162,10 @@ class DetailsDesktopEpisodeColumn extends HookConsumerWidget {
         runSpacing: 10,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: <Widget>[
-          EpisodeSearchButton(query: search),
+          EpisodeSearchButton(
+            query: search,
+            onDirectionalExit: onDirectionalExit,
+          ),
           const EpisodeViewModeToggle(),
         ],
       ),

@@ -12,6 +12,7 @@ import '../../../../shared/widgets/catalog_page.dart'
 import '../../../../shared/widgets/shimmer_placeholder.dart';
 import '../../../../shared/widgets/underline_segment_tabs.dart';
 import 'details_character_rails.dart';
+import 'details_tv_focus.dart';
 import 'details_extra_tab_skeleton.dart';
 import 'details_poster_grid.dart';
 import 'details_section_visibility.dart';
@@ -608,7 +609,10 @@ class _ExtraTabMessage extends StatelessWidget {
               ),
               if (onRetry case final retry?) ...[
                 const SizedBox(height: 12),
-                buildCatalogRetryButton(context, retry),
+                DetailsTvFocusRing(
+                  borderRadius: BorderRadius.circular(999),
+                  child: buildCatalogRetryButton(context, retry),
+                ),
               ],
             ],
           ),

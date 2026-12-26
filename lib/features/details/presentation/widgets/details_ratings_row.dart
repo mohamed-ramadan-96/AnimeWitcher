@@ -21,6 +21,7 @@ import '../details_ratings.dart';
 import 'details_rating_actions.dart';
 export 'details_rating_actions.dart'
     show kRateLoginRequiredToast, kReviewsClosedToast;
+import 'details_tv_focus.dart';
 import 'scale_rating_bar.dart';
 
 const Key kDetailsRatingsRowKey = Key('details-ratings-row');
@@ -180,10 +181,13 @@ class DetailsRatingsSummary extends StatelessWidget {
                   english: 'Open manga on $name',
                   arabic: 'فتح صفحة المانغا في $name',
                 ),
-                child: InkWell(
+                child: DetailsTvFocusRing(
                   borderRadius: BorderRadius.circular(5),
-                  onTap: () => _openReference(context, uri, name),
-                  child: badge,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(5),
+                    onTap: () => _openReference(context, uri, name),
+                    child: badge,
+                  ),
                 ),
               ),
       );
@@ -838,12 +842,14 @@ class _RatingsActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final foreground = colors.onSurface;
-    return Material(
-      color: colors.surfaceContainerHigh.withValues(alpha: 0.92),
+    return DetailsTvFocusRing(
       borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
+      child: Material(
+        color: colors.surfaceContainerHigh.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
           child: Directionality(
@@ -866,6 +872,7 @@ class _RatingsActionButton extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           ),
         ),
       ),

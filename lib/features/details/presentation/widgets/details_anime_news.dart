@@ -17,6 +17,7 @@ import '../../../home/presentation/widgets/news_section.dart';
 import '../../../news/presentation/news_list_screen.dart';
 import '../../../news/presentation/news_utils.dart';
 import 'details_section_visibility.dart';
+import 'details_tv_focus.dart';
 
 /// The Algolia news index uses Anime Witcher's own catalog IDs, not MAL IDs,
 /// display titles, or another source's identifiers.
@@ -279,8 +280,10 @@ class _DetailsAnimeNewsSectionState extends State<DetailsAnimeNewsSection> {
         if (_remaining case final remaining?)
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: _resumeLookup,
+            child: DetailsTvFocusRing(
+              borderRadius: BorderRadius.circular(999),
+              child: TextButton.icon(
+                onPressed: _resumeLookup,
               icon: Icon(
                 remaining.failed ? Icons.refresh_rounded : Icons.feed_outlined,
               ),
@@ -296,7 +299,8 @@ class _DetailsAnimeNewsSectionState extends State<DetailsAnimeNewsSection> {
                         english: 'Load more news',
                         arabic: 'متابعة تحميل الأخبار',
                       ),
-                textAlign: TextAlign.center,
+                  textAlign: TextAlign.center,
+                ),
               ),
             ),
           ),

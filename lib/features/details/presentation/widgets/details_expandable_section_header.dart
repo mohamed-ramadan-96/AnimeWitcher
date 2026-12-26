@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'details_rotating_arrow.dart';
+import 'details_tv_focus.dart';
 
 /// Builds a section toggle that repaints its ink and arrow independently.
 Widget buildDetailsExpandableSectionHeader({
@@ -12,9 +13,11 @@ Widget buildDetailsExpandableSectionHeader({
   bool autofocus = false,
 }) {
   return RepaintBoundary(
-    child: Material(
-      color: Colors.transparent,
-      child: InkWell(
+    child: DetailsTvFocusRing(
+      borderRadius: BorderRadius.circular(14),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
         key: toggleKey,
         autofocus: autofocus,
         onTap: onTap,
@@ -31,6 +34,7 @@ Widget buildDetailsExpandableSectionHeader({
               ),
             ],
           ),
+        ),
         ),
       ),
     ),

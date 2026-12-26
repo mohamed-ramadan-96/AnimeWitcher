@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
 import '../../../../core/utils/image_fallbacks.dart';
 import '../../../../core/utils/localized_text.dart';
+import 'details_tv_focus.dart';
 
 /// The artwork hatch for both details layouts. Keep requesting the largest
 /// image on demand; if that image fails, retain a usable catalogue preview.
@@ -138,9 +139,11 @@ class _FullscreenDetailsArtwork extends StatelessWidget {
               alignment: AlignmentDirectional.topEnd,
               child: Padding(
                 padding: const EdgeInsets.all(8),
-                child: IconButton(
-                  // The viewer's one control; land on it for the remote.
-                  autofocus: true,
+                child: DetailsTvFocusRing(
+                  borderRadius: BorderRadius.circular(24),
+                  child: IconButton(
+                    // The viewer's one control; land on it for the remote.
+                    autofocus: true,
                   tooltip: appText(
                     context,
                     english: 'Close image',
@@ -152,7 +155,8 @@ class _FullscreenDetailsArtwork extends StatelessWidget {
                     backgroundColor: Colors.black54,
                     foregroundColor: Colors.white,
                   ),
-                  icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
                 ),
               ),
             ),

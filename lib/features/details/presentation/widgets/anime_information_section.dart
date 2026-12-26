@@ -9,6 +9,7 @@ import '../../../../core/extensions/item_provider_resolution.dart';
 import '../../../../core/extensions/providers/animewitcher_native_provider.dart';
 import '../../../../core/utils/digit_normalization.dart';
 import '../../../../shared/widgets/details_information_grid.dart';
+import 'details_tv_focus.dart';
 import '../../../home/presentation/view_all_screen.dart';
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
@@ -279,14 +280,17 @@ class _AnimeInfoValue extends StatelessWidget {
               runSpacing: 7,
               children: [
                 for (final value in entry.actionValues)
-                  Material(
-                    color: colors.primary,
+                  // Primary-filled chip: primary focus overlay is
+                  // invisible on it, so the ring is onPrimary.
+                  DetailsTvFocusRing(
                     borderRadius: BorderRadius.circular(999),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      // Primary-filled chip: primary focus overlay is
-                      // invisible on it.
-                      focusColor: colors.onPrimary.withValues(alpha: 0.35),
+                    ringColor: colors.onPrimary,
+                    child: Material(
+                      color: colors.primary,
+                      borderRadius: BorderRadius.circular(999),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        focusColor: colors.onPrimary.withValues(alpha: 0.35),
                       onTap: () => entry.onValueTap!(value),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -303,6 +307,7 @@ class _AnimeInfoValue extends StatelessWidget {
                             height: 1,
                           ),
                         ),
+                      ),
                       ),
                     ),
                   ),

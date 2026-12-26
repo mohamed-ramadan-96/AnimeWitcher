@@ -59,11 +59,9 @@ class _HomeSectionHeaderState extends State<HomeSectionHeader> {
     final topPadding = widget.topPadding;
     final bottomPadding = widget.bottomPadding;
     final isDesktop = context.isDesktop;
-    // TV rails inset 48dp for overscan; the header follows so the
-    // title aligns with the first card.
-    final horizontalPadding = context.isTv
-        ? 48.0
-        : isDesktop
+    // Same inset as the rails below, TV included, so the title
+    // aligns with the first card.
+    final horizontalPadding = isDesktop
         ? LayoutConstants.dashboardContentPadding
         : LayoutConstants.spacingMd;
     final titleSize = isDesktop ? 24.0 : 20.0;

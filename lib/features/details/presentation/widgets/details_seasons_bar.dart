@@ -17,6 +17,8 @@ import 'package:animewitcher/core/utils/digit_normalization.dart';
 import 'package:animewitcher/core/utils/localized_text.dart';
 import 'package:animewitcher/shared/widgets/fallback_poster_image.dart';
 
+import 'details_tv_focus.dart';
+
 /// Relations that are part of the same story: the seasons before and after,
 /// the work they branch from, and its side stories. Spin-offs, alternative
 /// versions and recaps stay in the related tab — they are other shows.
@@ -1034,6 +1036,8 @@ class _StripArrow extends StatelessWidget {
       child: Semantics(
         label: label,
         button: true,
+        child: DetailsTvFocusRing(
+        borderRadius: BorderRadius.circular(22),
         child: Material(
           color: Colors.black.withValues(alpha: 0.72),
           shape: const CircleBorder(),
@@ -1045,6 +1049,7 @@ class _StripArrow extends StatelessWidget {
               child: Icon(icon, color: Colors.white, size: 24),
             ),
           ),
+        ),
         ),
       ),
     ),
@@ -1089,8 +1094,10 @@ class _SeasonCard extends StatelessWidget {
           item.title,
           if (caption.isNotEmpty) caption,
         ].join('، '),
-        child: Container(
-          width: math.max(
+        child: DetailsTvFocusRing(
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: math.max(
             190.0,
             25 + MediaQuery.textScalerOf(context).scale(14) * 6,
           ),
@@ -1189,6 +1196,7 @@ class _SeasonCard extends StatelessWidget {
             ),
           ),
         ),
+        ),
       ),
     );
   }
@@ -1211,13 +1219,16 @@ class _SeasonPill extends StatelessWidget {
         button: !selected,
         selected: selected,
         label: '${entry.label}، ${entry.item.title}',
-        child: Material(
-          color: selected
-              ? colors.primary
-              : colors.surfaceContainerHighest.withValues(alpha: 0.6),
+        child: DetailsTvFocusRing(
           borderRadius: BorderRadius.circular(99),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
+          ringColor: selected ? colors.onPrimary : null,
+          child: Material(
+            color: selected
+                ? colors.primary
+                : colors.surfaceContainerHighest.withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(99),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
             onTap: onTap,
             // Selected pill is filled primary; its focus overlay must not
             // be primary too.
@@ -1238,6 +1249,7 @@ class _SeasonPill extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ),

@@ -155,7 +155,7 @@ class FilterStyleTabBar extends StatelessWidget implements PreferredSizeWidget {
       overlayColor: context.isTv
           ? WidgetStateProperty.resolveWith(
               (states) => states.contains(WidgetState.focused)
-                  ? (selectedColor ?? colors.primary).withValues(alpha: 0.22)
+                  ? (selectedColor ?? colors.primary).withValues(alpha: 0.38)
                   : null,
             )
           : null,

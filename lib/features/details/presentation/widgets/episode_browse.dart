@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:animewitcher/core/domain/entity/multimedia_item.dart';
 import 'package:animewitcher/core/utils/localized_text.dart';
 
+import 'details_tv_focus.dart';
 import 'episode_ranges.dart';
 
 export 'episode_ranges.dart';
@@ -133,7 +134,10 @@ class EpisodeBrowseBar extends StatelessWidget {
         final filter = choices.filter.value;
         // Same pill as the manga chapter filters: stadium outline, the
         // selected one ringed and worded in the primary colour.
-        Widget chip(EpisodeListFilter value, String label) => FilterChip(
+        Widget chip(EpisodeListFilter value, String label) =>
+            DetailsTvFocusRing(
+              borderRadius: BorderRadius.circular(99),
+              child: FilterChip(
           key: ValueKey<String>('episode-filter-${value.name}'),
           label: Text(label),
           selected: filter == value,
@@ -144,13 +148,14 @@ class EpisodeBrowseBar extends StatelessWidget {
             fontSize: 13,
             color: filter == value ? colors.primary : colors.onSurface,
           ),
-          side: BorderSide(
-            color: filter == value
-                ? colors.primary
-                : colors.onSurfaceVariant.withValues(alpha: 0.16),
-          ),
-          shape: const StadiumBorder(),
-        );
+                side: BorderSide(
+                  color: filter == value
+                      ? colors.primary
+                      : colors.onSurfaceVariant.withValues(alpha: 0.16),
+                ),
+                shape: const StadiumBorder(),
+              ),
+            );
         final chips = [
           chip(EpisodeListFilter.all, t('All', 'الكل')),
           chip(EpisodeListFilter.unwatched, t('Unwatched', 'لم تُشاهد')),
@@ -163,7 +168,9 @@ class EpisodeBrowseBar extends StatelessWidget {
           children: <Widget>[
             if (leading != null) leading!,
             if (ranges.isNotEmpty)
-              PopupMenuButton<int>(
+              DetailsTvFocusRing(
+                borderRadius: BorderRadius.circular(99),
+                child: PopupMenuButton<int>(
                 key: const ValueKey<String>('episode-range-menu'),
                 tooltip: t('Episode range', 'نطاق الحلقات'),
                 initialValue: rangeIndex ?? -1,
@@ -215,6 +222,7 @@ class EpisodeBrowseBar extends StatelessWidget {
                       const Icon(Icons.arrow_drop_down_rounded, size: 20),
                     ],
                   ),
+                ),
                 ),
               ),
             if (keepFilterChipsTogether)

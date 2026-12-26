@@ -14,29 +14,10 @@ import '../../../../shared/widgets/multimedia_card.dart';
 homePosterRailLayout(BuildContext context, {required bool isPortrait}) {
   final isDesktop = context.isDesktop;
   final isHandsetLandscape = context.isHandsetLandscape;
-  // TV: fewer, larger cards. A 960dp TV otherwise resolves as a handset
-  // in landscape (seven ~126dp posters, unreadable from a sofa). Size
-  // from the viewport so about five and a half portrait posters show —
-  // the half card is the "more this way" cue — and about three and a
-  // half landscape cards. Phones/desktops keep the shared sizing.
-  if (context.isTv) {
-    const spacing = 16.0;
-    const horizontalPadding = 48.0;
-    final visible = isPortrait ? 5.5 : 3.4;
-    final width = MediaQuery.sizeOf(context).width;
-    final cardWidth =
-        (width - horizontalPadding * 2 - spacing * (visible - 1)) / visible;
-    return (
-      cardWidth: cardWidth,
-      listHeight: MultimediaCardLayout.listHeight(
-        cardWidth,
-        isPortrait: isPortrait,
-        isDesktop: true,
-      ),
-      spacing: spacing,
-      horizontalPadding: horizontalPadding,
-    );
-  }
+  // TV uses the same natural sizing as every other layout: enlarging
+  // the cards on TV only stretched the posters past their source
+  // resolution and made them look low quality. The focused-card grow
+  // and info panel carry the TV readability instead.
   final spacing = isDesktop
       ? LayoutConstants.spacingLg
       : isHandsetLandscape

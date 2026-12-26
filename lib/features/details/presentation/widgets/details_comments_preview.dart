@@ -28,6 +28,7 @@ import '../../../comments/presentation/widgets/comment_list_skeleton.dart';
 import '../../../home/presentation/widgets/home_section_header.dart';
 
 import 'details_section_visibility.dart';
+import 'details_tv_focus.dart';
 
 const Key kDetailsCommentsPreviewKey = Key('details-comments-preview');
 
@@ -438,10 +439,13 @@ class _DetailsCommentsPreviewState
       ),
       // A filtered or short page may not leave enough content to scroll.
       _ when _hasMore => Center(
-        child: TextButton(
-          onPressed: _loadMore,
-          child: Text(
-            appText(context, english: 'Show more', arabic: 'عرض المزيد'),
+        child: DetailsTvFocusRing(
+          borderRadius: BorderRadius.circular(999),
+          child: TextButton(
+            onPressed: _loadMore,
+            child: Text(
+              appText(context, english: 'Show more', arabic: 'عرض المزيد'),
+            ),
           ),
         ),
       ),
@@ -497,14 +501,16 @@ class _CommentRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return Material(
-      color: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+    return DetailsTvFocusRing(
       borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
+      child: Material(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final scaled = MediaQuery.textScalerOf(context).scale(14);
@@ -616,6 +622,7 @@ class _CommentRow extends StatelessWidget {
               );
             },
           ),
+          ),
         ),
       ),
     );
@@ -636,11 +643,13 @@ class _PreviewNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+    return DetailsTvFocusRing(
       borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: retry
+      child: Material(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: retry
           ? Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: Column(
@@ -673,6 +682,7 @@ class _PreviewNotice extends StatelessWidget {
                 ),
               ),
             ),
+        ),
     );
   }
 }
@@ -723,16 +733,19 @@ class _CommentTally extends StatelessWidget {
     );
 
     if (!active) return content;
-    final tappable = Material(
-      color: Colors.transparent,
+    final tappable = DetailsTvFocusRing(
       borderRadius: BorderRadius.circular(8),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          child: Center(widthFactor: 1, heightFactor: 1, child: content),
+            child: Center(widthFactor: 1, heightFactor: 1, child: content),
+          ),
         ),
       ),
     );

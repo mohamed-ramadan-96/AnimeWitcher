@@ -77,6 +77,7 @@ import 'widgets/episode_card.dart';
 import 'widgets/episode_selection_dock.dart';
 import 'details_ratings.dart';
 import 'widgets/details_rating_actions.dart';
+import 'widgets/details_tv_focus.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 import 'package:animewitcher/core/utils/catalog_title.dart';
@@ -187,14 +188,17 @@ class _DetailsLoadFailureState extends State<_DetailsLoadFailure>
             runSpacing: 12,
             children: [
               buildRetryButton(context),
-              OutlinedButton.icon(
+              DetailsTvFocusRing(
+                borderRadius: BorderRadius.circular(999),
+                child: OutlinedButton.icon(
                 onPressed: () {
                   if (GoRouter.maybeOf(context) == null) return;
                   const DownloadsRoute().go(context);
                 },
                 icon: const Icon(Icons.download_for_offline_rounded),
-                label: Text(
-                  appText(context, english: 'Downloads', arabic: 'التنزيلات'),
+                  label: Text(
+                    appText(context, english: 'Downloads', arabic: 'التنزيلات'),
+                  ),
                 ),
               ),
             ],
@@ -260,6 +264,11 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
   late final AnimationController _episodesRevealController;
   late final Animation<double> _episodesReveal;
   final GlobalKey _extraTabsKey = GlobalKey();
+  // TV traversal owns the page scroll position (row order/reveal) and the
+  // hero Watch pill's focus node (entry focus once the catalog lands).
+  final _tvTraversalKey = GlobalKey<DetailsTvTraversalState>();
+  final _playFocusNode = FocusNode(debugLabel: 'details hero play');
+  final _pageScrollController = ScrollController();
   final _routeItemMerge = DetailsRouteItemMerge();
   final _episodeSearch = ValueNotifier<String>('');
   final _episodeBrowse = EpisodeBrowseState();
@@ -441,7 +450,8 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
       ],
     );
     // On TV the row leads with the play pill — the thing a viewer came to
-    // do, and the D-pad landing spot — ahead of the library and utility
+    // do, and the D-pad landing spot (DetailsTvTraversal lands entry
+    // focus on it once it enables) — ahead of the library and utility
     // actions, whose row keeps its own sizing untouched. The pill plays
     // the resume/next episode (or the first) through the same
     // handlePlayPress the episode cards use, and enables once the
@@ -465,7 +475,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
             item: item,
             details: item,
             itemUrl: detailsControllerKey(widget.item),
-            autofocus: true,
+            focusNode: _playFocusNode,
           ),
         ),
         const SizedBox(width: 12),
@@ -979,6 +989,8 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
       ?..removeStatusListener(_onRouteAnimationStatus)
       ..removeListener(_onRouteAnimationTick);
     _belowFoldStage.dispose();
+    _playFocusNode.dispose();
+    _pageScrollController.dispose();
     applePersistentGlassHeaderController.hide(this);
     _episodesRevealController.dispose();
     _episodeSearch.dispose();
@@ -1111,6 +1123,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
     return _buildSelectionScaffold(
       appBar: buildDesktopArtworkBackBar(context),
       body: DetailsDesktopHero(
+        scrollController: _pageScrollController,
         compact: !isLarge,
         showPoster:
             !isLarge ||
@@ -1219,6 +1232,11 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
     ];
   }
 
+  /// Up/Down out of the episode search field walk the same TV rows as
+  /// every other stop, instead of geometric traversal.
+  bool _tvDirectionalExit(TraversalDirection direction) =>
+      _tvTraversalKey.currentState?.moveFocus(direction) ?? false;
+
   void _toggleEpisodes() {
     final controller = ref.read(
       detailsControllerProvider(detailsControllerKey(widget.item)).notifier,
@@ -1260,33 +1278,10 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
 
   Widget _episodesSectionHeader(BuildContext context) {
     final theme = Theme.of(context);
-    // On TV the D-pad needs a landing spot. The hero play pill is it, but
-    // only once episodes have loaded and it enables — a disabled pill
-    // cannot take autofocus, and autofocus does not re-fire when it
-    // enables. So while the catalog is still loading, land here instead:
-    // the list is already expanded on TV, and focus stays put (rather
-    // than being stolen) when the pill enables above. Exactly one of the
-    // two ever asks for autofocus, so the landing spot is deterministic.
-    // Phones keep no autofocus. The context fallback covers the frames
-    // before the device profile resolves, mirroring the home hero
-    // carousel; the pill itself is gated on the profile alone, so its
-    // readiness check below is too.
-    final isTv = ref.watch(
-      deviceProfileProvider.select(
-        (state) => state.asData?.value.isTv ?? context.isTv,
-      ),
-    );
-    final playPillReady =
-        ref.watch(
-          deviceProfileProvider.select(
-            (state) => state.asData?.value.isTv ?? false,
-          ),
-        ) &&
-        ref.watch(
-          detailsControllerProvider(detailsControllerKey(widget.item)).select(
-            (state) => state.episodes.asData?.value?.isNotEmpty ?? false,
-          ),
-        );
+    // No autofocus here: on TV, DetailsTvTraversal owns the landing spot
+    // (the hero Watch pill, or the first hero action while the catalog
+    // loads). The old header autofocus raced the pill's and could leave
+    // focus on neither.
     return buildDetailsExpandableSectionHeader(
       toggleKey: const ValueKey<String>('details-episodes-toggle'),
       title: AppLocalizations.of(context)!.episodes,
@@ -1295,7 +1290,6 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
       ),
       expanded: _episodesExpanded,
       onTap: _toggleEpisodes,
-      autofocus: isTv && !playPillReady,
     );
   }
 
@@ -1327,6 +1321,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
         isMovie: false,
         browseState: _episodeBrowse,
         search: _episodeSearch,
+        onDirectionalExit: _tvDirectionalExit,
         showRangeMenu: false,
         seasonSelector: ready
             ? _episodeReveal(
@@ -1398,12 +1393,28 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
         );
       },
     );
-    // Keep route focus changes outside the hero's LayoutBuilder scopes.
-    // This node is never a target; descendants still use the route's scope.
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      includeSemantics: false,
+    // On TV the whole page — back/report chrome, hero, sections and the
+    // selection dock — walks row by row in visual order; off TV the
+    // traversal is inert and the page behaves exactly as before. Entry
+    // focus waits for the episode catalog to settle so the Watch pill is
+    // enabled when it is landed on.
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv ?? false,
+      ),
+    );
+    final episodesSettled = ref.watch(
+      details.select(
+        (state) => state.episodes.hasValue || state.episodes.hasError,
+      ),
+    );
+    return DetailsTvTraversal(
+      key: _tvTraversalKey,
+      enabled: isTv,
+      scrollController: _pageScrollController,
+      entryFocusNode: _playFocusNode,
+      entryReady: episodesSettled,
+      entryKey: detailsControllerKey(widget.item),
       child: scaffold,
     );
   }
@@ -1812,15 +1823,17 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
               // row of them read as the loudest thing on the artwork while
               // saying the least.
               for (final genre in genres)
-                Material(
-                  color: kDetailsHeroGlassFallback,
-                  shape: StadiumBorder(
-                    side: BorderSide(
-                      color: colors.onSurfaceVariant.withValues(alpha: 0.16),
+                DetailsTvFocusRing(
+                  borderRadius: BorderRadius.circular(999),
+                  child: Material(
+                    color: kDetailsHeroGlassFallback,
+                    shape: StadiumBorder(
+                      side: BorderSide(
+                        color: colors.onSurfaceVariant.withValues(alpha: 0.16),
+                      ),
                     ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
                     onTap: () => _openGenreResults(context, item, genre),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -1836,6 +1849,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ),
@@ -1893,6 +1907,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
               isMovie: false,
               browseState: _episodeBrowse,
               search: _episodeSearch,
+              onDirectionalExit: _tvDirectionalExit,
               showRangeMenu: isTv,
               seasonSelector: ready
                   ? DetailsSeasonListWrapper(itemUrl: itemUrl, bottomInset: 16)

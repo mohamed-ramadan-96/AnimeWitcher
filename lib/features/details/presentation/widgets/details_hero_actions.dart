@@ -16,6 +16,7 @@ import '../../../../shared/widgets/apple_liquid_glass.dart';
 import '../../../../shared/widgets/card_flight.dart';
 import '../details_controller.dart';
 import 'details_layout_widgets.dart';
+import 'details_tv_focus.dart';
 
 /// Height shared by every control in the row, so they sit on one line.
 const double kDetailsHeroActionHeight = 46;
@@ -27,19 +28,24 @@ SizedBox buildDetailsTopReportButton({
   required VoidCallback onPressed,
 }) => SizedBox.square(
   dimension: 46,
-  child: IconButton(
-    tooltip: tooltip,
-    onPressed: onPressed,
-    style: IconButton.styleFrom(
-      backgroundColor: Colors.transparent,
-      foregroundColor: foregroundColor,
-      padding: EdgeInsets.zero,
-    ),
-    icon: Icon(
-      Icons.flag_outlined,
-      size: 24,
-      color: foregroundColor,
-      shadows: const <Shadow>[Shadow(color: Color(0x66000000), blurRadius: 6)],
+  child: DetailsTvFocusRing(
+    borderRadius: BorderRadius.circular(23),
+    child: IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: Colors.transparent,
+        foregroundColor: foregroundColor,
+        padding: EdgeInsets.zero,
+      ),
+      icon: Icon(
+        Icons.flag_outlined,
+        size: 24,
+        color: foregroundColor,
+        shadows: const <Shadow>[
+          Shadow(color: Color(0x66000000), blurRadius: 6),
+        ],
+      ),
     ),
   ),
 );
@@ -243,24 +249,32 @@ Widget buildDetailsHeroPrimaryPill({
   required Widget child,
   Key? materialKey,
   bool autofocus = false,
+  FocusNode? focusNode,
 }) => CardFlightSource(
   child: Semantics(
     button: true,
     enabled: onTap != null,
     label: label,
-    child: Material(
-      key: materialKey,
-      color: onTap != null ? background : background.withValues(alpha: 0.38),
-      borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
-      clipBehavior: Clip.antiAlias,
-      child: Builder(
-        builder: (context) => InkWell(
-          autofocus: autofocus,
-          // The pill is filled primary (the TV landing spot), so the
-          // theme's primary focus overlay would be invisible on it.
-          focusColor: Theme.of(
-            context,
-          ).colorScheme.onPrimary.withValues(alpha: 0.35),
+    // The pill is filled primary (the TV landing spot), so the theme's
+    // primary focus overlay is invisible on it; the ring is drawn in
+    // onPrimary over the fill instead.
+    child: Builder(
+      builder: (context) => DetailsTvFocusRing(
+        borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
+        ringColor: Theme.of(context).colorScheme.onPrimary,
+        child: Material(
+          key: materialKey,
+          color: onTap != null
+              ? background
+              : background.withValues(alpha: 0.38),
+          borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            autofocus: autofocus,
+            focusNode: focusNode,
+            focusColor: Theme.of(
+              context,
+            ).colorScheme.onPrimary.withValues(alpha: 0.35),
           onTap: onTap == null
               ? null
               : () => CardFlight.run(context, onTap, identity: materialKey),
@@ -272,6 +286,7 @@ Widget buildDetailsHeroPrimaryPill({
               // focus and activation semantics, not a second copy of the text.
               child: ExcludeSemantics(child: child),
             ),
+          ),
           ),
         ),
       ),
@@ -287,6 +302,7 @@ class DetailsHeroPlayPill extends ConsumerWidget {
     required this.details,
     required this.itemUrl,
     this.autofocus = false,
+    this.focusNode,
   });
 
   final MultimediaItem item;
@@ -296,6 +312,10 @@ class DetailsHeroPlayPill extends ConsumerWidget {
   /// TV landing spot. Only takes effect once episodes are loaded and the
   /// pill is enabled; a disabled pill cannot request focus.
   final bool autofocus;
+
+  /// Owned by the details page's TV traversal, which lands entry focus
+  /// here once the pill enables.
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -321,6 +341,7 @@ class DetailsHeroPlayPill extends ConsumerWidget {
       label: label,
       background: colors.primary,
       autofocus: autofocus,
+      focusNode: focusNode,
       onTap: ready
           ? () => ref
                 .read(detailsControllerProvider(itemUrl).notifier)
@@ -512,13 +533,21 @@ class DetailsHeroPill extends StatelessWidget {
       ),
     );
 
+    // The glass fill swallows the default focus overlay; the ring is what
+    // a remote viewer sees. (The library menu's pill has no tap of its
+    // own — its PopupMenuButton is ringed there instead.)
     final tapped = onPressed == null
         ? pill
-        : Material(
-            color: Colors.transparent,
+        : DetailsTvFocusRing(
             borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(onTap: onPressed, child: pill),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(
+                kDetailsHeroActionHeight / 2,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(onTap: onPressed, child: pill),
+            ),
           );
 
     if (tooltip == null) return tapped;
@@ -556,7 +585,9 @@ class DetailsHeroIconButton extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Tooltip(
       message: tooltip,
-      child: AppleLiquidGlassSurface(
+      child: DetailsTvFocusRing(
+        borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
+        child: AppleLiquidGlassSurface(
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
         interactive: onPressed != null,
         fallbackBlur: false,
@@ -601,6 +632,7 @@ class DetailsHeroIconButton extends StatelessWidget {
                     ),
             ),
           ),
+        ),
         ),
       ),
     );

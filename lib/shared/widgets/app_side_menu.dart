@@ -256,8 +256,42 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
     // caller did not flag it as the dock button. Only the dock button
     // grows; page buttons keep their layout size.
     final effectiveIsTv = widget.isTv || context.isTv;
-    final dimension = widget.isTv ? 56.0 : AppSideMenuButton.size;
-    final button = Material(
+    final dimension = AppSideMenuButton.size;
+    // In the dock the menu is a dock cell like every tab: same
+    // full-cell shape, same 26dp radius, same focus ring/tint and
+    // icon size — not a separate fully-round circle.
+    final button = widget.inNavigationBar
+        ? AnimatedContainer(
+            duration: Duration(milliseconds: effectiveIsTv ? 0 : 150),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(26),
+              color: effectiveIsTv && _isFocused
+                  ? colors.primary.withValues(alpha: 0.18)
+                  : Colors.transparent,
+              border: Border.all(
+                color: _isFocused ? colors.primary : Colors.transparent,
+                width: effectiveIsTv ? 3 : 2,
+              ),
+            ),
+            child: InkWell(
+              key: const ValueKey<String>('app-side-menu-button'),
+              focusNode: widget.focusNode,
+              borderRadius: BorderRadius.circular(26),
+              focusColor: Colors.transparent,
+              hoverColor: colors.primary.withValues(alpha: 0.08),
+              onFocusChange: (focused) =>
+                  setState(() => _isFocused = focused),
+              onTap: scope.open,
+              child: Center(
+                child: Icon(
+                  Icons.menu_rounded,
+                  size: 24,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          )
+        : Material(
       color: widget.overArtwork
           ? Colors.black.withValues(alpha: 0.35)
           : colors.surfaceContainerHighest.withValues(alpha: 0.7),
@@ -279,7 +313,7 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
           dimension: dimension,
           child: Icon(
             Icons.menu_rounded,
-            size: widget.isTv ? 30 : 22,
+            size: 22,
             color: foreground,
           ),
         ),

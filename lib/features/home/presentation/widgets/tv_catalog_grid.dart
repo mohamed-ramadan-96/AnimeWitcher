@@ -7,8 +7,10 @@ import 'tv_focus_info_panel.dart';
 
 /// TV replacement for the shared catalogue grid on view-all pages.
 ///
-/// The shared delegate treats a 960dp TV as a handset in landscape and
-/// pins seven small columns; a remote also needs deterministic
+/// Card size stays at the natural catalogue size (seven columns, as
+/// the shared delegate laid out before): enlarging them on TV only
+/// stretched posters past their source resolution. A remote needs
+/// deterministic
 /// row-by-row traversal instead of geometric guessing between cached
 /// cells. This grid fixes the column count the caller asks for, walks
 /// Left/Right within a row (never wrapping into the next), Up/Down by
@@ -42,8 +44,8 @@ class TvCatalogGrid extends StatefulWidget {
   final int footerCount;
   final IndexedWidgetBuilder? footerBuilder;
 
-  static const double horizontalPadding = 48;
-  static const double spacing = 16;
+  static const double horizontalPadding = 24;
+  static const double spacing = 12;
 
   @override
   State<TvCatalogGrid> createState() => _TvCatalogGridState();
@@ -357,15 +359,11 @@ class _TvGridItemState extends State<_TvGridItem> {
   );
 }
 
-/// Column count for TV catalogue grids: large cards, five across for
-/// portrait posters and three for landscape artwork at 960dp, scaling
-/// gently with wider logical viewports instead of multiplying columns.
+/// Column count for TV catalogue grids: the natural seven columns the
+/// shared delegate used, scaling up only on much wider logical
+/// viewports so cards never grow past their natural size.
 int tvCatalogColumns(BuildContext context, {required bool isPortrait}) {
   final width = MediaQuery.sizeOf(context).width;
-  final targetCardWidth = isPortrait ? 165.0 : 280.0;
-  final usable = width - TvCatalogGrid.horizontalPadding * 2;
-  final columns = ((usable + TvCatalogGrid.spacing) /
-          (targetCardWidth + TvCatalogGrid.spacing))
-      .floor();
-  return math.max(2, math.min(isPortrait ? 6 : 4, columns));
+  final columns = (width / 274).floor();
+  return math.max(7, math.min(14, columns));
 }
