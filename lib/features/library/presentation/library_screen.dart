@@ -14,6 +14,7 @@ import '../../../core/storage/witanime_library_service.dart';
 import '../../../core/utils/layout_constants.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
 import '../../../shared/widgets/apple_liquid_glass.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 import '../../../shared/widgets/app_side_menu.dart';
 import '../../characters/presentation/characters_screen.dart';
 import '../../more/presentation/recent_watched_screen.dart';
@@ -151,7 +152,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         ) ||
         context.isTv;
     final isWidescreen = isTv || context.isTabletOrLarger;
-    if (isWidescreen) return _buildWide(context);
+    if (isWidescreen) return _buildWide(context, isTv: isTv);
     _dismissWideFilter();
 
     final phone = LibraryPhoneShelves(prefs: _prefs);
@@ -163,7 +164,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
-  Widget _buildWide(BuildContext context) {
+  Widget _buildWide(BuildContext context, {required bool isTv}) {
     final libraryState = ref.watch(libraryProvider);
     final showCustomLists = ref.watch(nativeCustomListsAvailableProvider);
     final witanimeActive =
@@ -198,8 +199,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(
-                    width: 272,
+                  // On TV, entering the library lands focus at the top of
+                  // the side list; see TvEntryFocus for why a plain
+                  // autofocus would fire while the branch is hidden.
+                  TvEntryFocus(
+                    enabled: isTv,
+                    child: SizedBox(
+                      width: 272,
                     // Watch-history changes affect only this badge, not the
                     // selected shelf or the other counts' storage projection.
                     child: Consumer(
@@ -272,6 +278,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                           },
                         );
                       },
+                      ),
                     ),
                   ),
                   Expanded(

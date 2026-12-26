@@ -654,6 +654,9 @@ class _MyAppState extends ConsumerState<MyApp>
 
     Widget rootWidget = Focus(
       autofocus: true,
+      // Holds initial focus only so F11 is heard; it must never be a D-pad
+      // traversal stop of its own.
+      skipTraversal: true,
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.f11) {

@@ -896,7 +896,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
   /// The single Back-handling decision, shared by the root key handler and
   /// PopScope. Performs at most one dismissal â close the sources panel, else
-  /// (on TV, while playing) hide the controls â and de-dupes the duplicate Back
+  /// (on TV) hide the visible controls, paused or playing â and de-dupes the duplicate Back
   /// delivery within a short window. Returns true when the press was consumed
   /// (the caller must NOT exit); false when there's nothing left to dismiss.
   bool _consumeBack() {
@@ -907,7 +907,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       // it. Short enough not to eat an intentional fast double-press.
       return true;
     }
-    if (_controlsKeyFinal.currentState?.closeSettingsPanel() == true) {
+    // Top layer first: settings sub-list, settings panel, sources
+    // panel, next-episode prompt, fullscreen, visible chrome.
+    if (_controlsKeyFinal.currentState?.handleSettingsBack() == true) {
+      _lastBackAt = now;
+      return true;
+    }
+    if (_controlsKeyFinal.currentState?.closeActivePanel() == true) {
+      _lastBackAt = now;
+      return true;
+    }
+    if (_controlsKeyFinal.currentState?.dismissNextEpisodeOverlay() ==
+        true) {
       _lastBackAt = now;
       return true;
     }
@@ -917,21 +928,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       unawaited(_controlsKeyFinal.currentState?.toggleFullscreen());
       return true;
     }
-    if (_controlsKeyFinal.currentState?.closeActivePanel() == true) {
-      _lastBackAt = now;
-      return true;
-    }
     if (_isTv && _controlsVisible.value) {
-      final isPlaying =
-          ref.read(playerControllerProvider.select((s) => s.useExoPlayer))
-          ? _videoViewController.playbackState.value ==
-                vv.VideoControllerPlaybackState.playing
-          : _player.state.playing;
-      if (isPlaying) {
-        _lastBackAt = now;
-        _controlsKeyFinal.currentState?.hideControls();
-        return true;
-      }
+      // Visible chrome hides first, paused or playing: exiting is the
+      // next Back, once nothing is on screen to dismiss.
+      _lastBackAt = now;
+      _controlsKeyFinal.currentState?.hideControls();
+      return true;
     }
     return false;
   }

@@ -298,6 +298,10 @@ class _PlayerProgressBarState extends ConsumerState<PlayerProgressBar> {
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
+                // Toggling elapsed/remaining is a touch nicety, not a D-pad
+                // destination: keep the clock label out of traversal so it
+                // is not a stray stop between the scrubber and the row.
+                canRequestFocus: false,
                 onTap: () => unawaited(_saveClockPreference(!showRemaining)),
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 2),

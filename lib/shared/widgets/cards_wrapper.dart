@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/utils/responsive_breakpoints.dart';
 import 'card_flight.dart';
 
 class CardsWrapper extends StatefulWidget {
@@ -53,6 +54,10 @@ class _CardsWrapperState extends State<CardsWrapper>
   Animation<double>? _scaleAnimation;
   bool _isFocused = false;
   bool _isHovered = false;
+
+  // Captured in build (where inherited lookups are legal) for the
+  // post-frame ensureVisible in [_onFocusChange].
+  bool _isTv = false;
   late FocusNode _node;
 
   /// Whether the select/enter key is currently held down.
@@ -137,21 +142,27 @@ class _CardsWrapperState extends State<CardsWrapper>
         if (!mounted) return;
         final ro = context.findRenderObject();
         if (ro is! RenderBox || !ro.hasSize) return;
-        const duration = Duration(milliseconds: 380);
+        // A long glide feels laggy under a D-pad; keep it snappy on TV.
+        final duration = Duration(milliseconds: _isTv ? 150 : 380);
         const curve = Curves.fastOutSlowIn;
 
         // Horizontal: always center the focused card inside its row so the
         // active card stays in the middle of the screen as the user walks
-        // along the row.
-        Scrollable.maybeOf(
-          context,
-          axis: Axis.horizontal,
-        )?.position.ensureVisible(
-          ro,
-          alignment: 0.5,
-          duration: duration,
-          curve: curve,
-        );
+        // along the row. But when the nearest horizontal scrollable is a
+        // PageView (e.g. a details poster grid inside a TabBarView), there
+        // is no row to center in — ensureVisible would slide the pager
+        // half a page. Skip horizontal scrolling then; vertical below
+        // still runs, targeting the card itself.
+        final hScroll = Scrollable.maybeOf(context, axis: Axis.horizontal);
+        final hIsPager = hScroll?.position is PageScrollPosition;
+        if (!hIsPager) {
+          hScroll?.position.ensureVisible(
+            ro,
+            alignment: 0.5,
+            duration: duration,
+            curve: curve,
+          );
+        }
 
         // Vertical: only scroll if the row is actually clipped. Target the
         // horizontal parent scrollable row's RenderObject to prevent
@@ -161,8 +172,9 @@ class _CardsWrapperState extends State<CardsWrapper>
         if (vScroll != null) {
           final scrollBox = vScroll.context.findRenderObject();
           if (scrollBox is RenderBox && scrollBox.hasSize) {
-            final hScroll = Scrollable.maybeOf(context, axis: Axis.horizontal);
-            final targetContext = hScroll?.context ?? context;
+            // A pager is not a row: target the card, not the whole page.
+            final targetContext = (hIsPager ? null : hScroll)?.context ??
+                context;
             final targetRo = targetContext.findRenderObject();
             if (targetRo is RenderBox && targetRo.hasSize) {
               final top = targetRo
@@ -229,6 +241,7 @@ class _CardsWrapperState extends State<CardsWrapper>
 
   @override
   Widget build(BuildContext context) {
+    _isTv = context.isTv;
     final controls = Focus(
       focusNode: _node,
       onFocusChange: _onFocusChange,

@@ -25,6 +25,7 @@ import '../../characters/presentation/character_details_screen.dart';
 import 'related_anime_screen.dart';
 import '../../comments/presentation/anime3rb_comments_screen.dart';
 import '../../comments/presentation/animewitcher_comments_screen.dart';
+import '../../../core/providers/device_info_provider.dart';
 import '../../../core/utils/resume_episode.dart';
 import '../../../core/utils/franchise_works.dart';
 import '../../../core/theme/app_theme.dart';
@@ -353,7 +354,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
             ref.read(witanimeLibraryServiceProvider).isItemPending(item.url)) ||
         (item.provider == Anime3rbProvider.id &&
             ref.read(anime3rbLibraryServiceProvider).isItemPending(item.url));
-    return DetailsHeroActionRow(
+    final actions = DetailsHeroActionRow(
       readablePrimaryLabels: readableMembership
           ? [
               addToList,
@@ -437,6 +438,38 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
             fallbackColor: fallbackColor,
             onPressed: () => _openTrailer(context, item),
           ),
+      ],
+    );
+    // On TV the row leads with the play pill — the thing a viewer came to
+    // do, and the D-pad landing spot — ahead of the library and utility
+    // actions, whose row keeps its own sizing untouched. The pill plays
+    // the resume/next episode (or the first) through the same
+    // handlePlayPress the episode cards use, and enables once the
+    // episode catalog lands; the TV-expanded episodes section below is
+    // what requests that catalog. Phones and desktops keep the row as is.
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv ?? false,
+      ),
+    );
+    if (!isTv) return actions;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Fixed width: the pill's label is flexible text, which needs a
+        // bounded width outside the action row's own sizing, and a
+        // resume label ellipsizes rather than pushing the row apart.
+        SizedBox(
+          width: 260,
+          child: DetailsHeroPlayPill(
+            item: item,
+            details: item,
+            itemUrl: detailsControllerKey(widget.item),
+            autofocus: true,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Flexible(child: actions),
       ],
     );
   }
@@ -662,12 +695,30 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
       curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeInCubic,
     );
+    // On TV the episodes start expanded: a remote viewer should not have
+    // to find and press the toggle before the list (and the hero play
+    // pill, which enables once the catalog below lands) is reachable.
+    // The profile is watched from app start, so it has resolved by the
+    // time any details page opens; phones and desktops keep the
+    // collapsed start and its lazy catalog request.
+    if (ref.read(deviceProfileProvider).asData?.value.isTv ?? false) {
+      _episodesExpanded = true;
+      _episodesVisible = true;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final controller = ref.read(
         detailsControllerProvider(detailsControllerKey(widget.item)).notifier,
       );
       await controller.loadDetails(widget.item, autoPlay: widget.autoPlay);
+      if (!mounted) return;
+      if (_episodesExpanded) {
+        // The expanded section owns the catalog request, exactly as
+        // expanding it by hand does in _toggleEpisodes. This runs after
+        // loadDetails so the controller knows which provider to ask.
+        unawaited(_episodesRevealController.forward());
+        unawaited(controller.loadEpisodesOnDemand());
+      }
       final target = widget.resumeEpisodeUrl;
       if (!mounted || widget.autoPlay || target == null) return;
       setState(() {
@@ -1209,6 +1260,33 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
 
   Widget _episodesSectionHeader(BuildContext context) {
     final theme = Theme.of(context);
+    // On TV the D-pad needs a landing spot. The hero play pill is it, but
+    // only once episodes have loaded and it enables — a disabled pill
+    // cannot take autofocus, and autofocus does not re-fire when it
+    // enables. So while the catalog is still loading, land here instead:
+    // the list is already expanded on TV, and focus stays put (rather
+    // than being stolen) when the pill enables above. Exactly one of the
+    // two ever asks for autofocus, so the landing spot is deterministic.
+    // Phones keep no autofocus. The context fallback covers the frames
+    // before the device profile resolves, mirroring the home hero
+    // carousel; the pill itself is gated on the profile alone, so its
+    // readiness check below is too.
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv ?? context.isTv,
+      ),
+    );
+    final playPillReady =
+        ref.watch(
+          deviceProfileProvider.select(
+            (state) => state.asData?.value.isTv ?? false,
+          ),
+        ) &&
+        ref.watch(
+          detailsControllerProvider(detailsControllerKey(widget.item)).select(
+            (state) => state.episodes.asData?.value?.isNotEmpty ?? false,
+          ),
+        );
     return buildDetailsExpandableSectionHeader(
       toggleKey: const ValueKey<String>('details-episodes-toggle'),
       title: AppLocalizations.of(context)!.episodes,
@@ -1217,6 +1295,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
       ),
       expanded: _episodesExpanded,
       onTap: _toggleEpisodes,
+      autofocus: isTv && !playPillReady,
     );
   }
 
@@ -1793,6 +1872,14 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
     final ready =
         episodesState.hasValue && (episodesState.value?.isNotEmpty ?? false);
     final itemUrl = detailsControllerKey(widget.item);
+    // A long series is a thousand D-pad presses without the range menu;
+    // a mouse can scroll, so desktops keep it hidden as before. The menu
+    // button itself is a normal focusable PopupMenuButton.
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv ?? false,
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1806,7 +1893,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
               isMovie: false,
               browseState: _episodeBrowse,
               search: _episodeSearch,
-              showRangeMenu: false,
+              showRangeMenu: isTv,
               seasonSelector: ready
                   ? DetailsSeasonListWrapper(itemUrl: itemUrl, bottomInset: 16)
                   : null,

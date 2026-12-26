@@ -358,8 +358,8 @@ class _DetailsExtraTabsState extends State<DetailsExtraTabs>
               child: SizedBox(
                 height: bodyHeight,
                 child: _buildPager(
-                  child: TabBarView(
-                    key: const ValueKey('details-extra-tab-view'),
+                  child: FocusContainedTabBarView(
+                    viewKey: const ValueKey('details-extra-tab-view'),
                     controller: _tabController,
                     children: [
                       _previewPane(

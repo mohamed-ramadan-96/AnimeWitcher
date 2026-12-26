@@ -1061,6 +1061,11 @@ class _NextEpisodeActionButtonState extends State<_NextEpisodeActionButton> {
                 color: Colors.transparent,
                 child: InkWell(
                   // Close keeps its explicit in-ink focus only outside TV.
+                  // On TV the outer Focus below is the button's one D-pad
+                  // stop (it owns remote activation and Play autofocuses),
+                  // so the inkwell must not add a second stop on the same
+                  // rect; it still handles touch.
+                  canRequestFocus: !widget.isTv,
                   focusNode: _isPlay || widget.isTv ? null : widget.focusNode,
                   onTap: widget.isCompleted ? null : widget.onPressed,
                   onHover: widget.isTv ? null : _onHover,

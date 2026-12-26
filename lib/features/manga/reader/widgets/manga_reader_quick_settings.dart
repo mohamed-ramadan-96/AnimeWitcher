@@ -6,6 +6,9 @@ import '../../../../core/utils/localized_text.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../shared/widgets/underline_segment_tabs.dart'
+    show FocusContainedTabBarView;
+
 import '../manga_reader_settings.dart';
 import '../manga_reader_settings_provider.dart';
 
@@ -106,7 +109,7 @@ class _MangaReaderQuickSettingsState
               ],
             ),
             Expanded(
-              child: TabBarView(
+              child: FocusContainedTabBarView(
                 children: <Widget>[
                   _readingTab(settings),
                   _generalTab(settings),

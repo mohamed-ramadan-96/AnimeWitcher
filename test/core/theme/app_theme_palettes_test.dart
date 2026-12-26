@@ -168,7 +168,7 @@ void main() {
       );
       expect(
         theme.focusColor,
-        palette.accent.withValues(alpha: 0.12),
+        palette.accent.withValues(alpha: 0.22),
         reason: '${style.name}: focus overlay',
       );
       expect(

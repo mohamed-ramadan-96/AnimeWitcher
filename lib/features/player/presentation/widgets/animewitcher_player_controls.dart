@@ -449,6 +449,10 @@ class AnimeWitcherPlayerControlsState
   late final FocusNode _scrubFocusNode;
   late final FocusNode _nextEpFocusNode;
   late final FocusNode _skipFocusNode;
+  // The ⚙ gear, so closing the settings panel can hand focus back to
+  // the button that opened it instead of dropping it to the root.
+  late final FocusNode _settingsFocusNode;
+  final GlobalKey<PlayerSettingsPanelState> _settingsPanelKey = GlobalKey();
   bool _isSkipActive = false;
   ProviderSubscription<PlayerState>? _revertMessageSub;
   ProviderSubscription<dynamic>? _pipSettingsSub;
@@ -514,6 +518,13 @@ class AnimeWitcherPlayerControlsState
     _scrubFocusNode = FocusNode(debugLabel: 'controls_scrubber');
     _nextEpFocusNode = FocusNode(debugLabel: 'next_episode_prompt');
     _skipFocusNode = FocusNode(debugLabel: 'skip_segment_prompt');
+    _settingsFocusNode = FocusNode(debugLabel: 'player_settings_button');
+    // Observe remote keys without consuming them: a D-pad/OK press that
+    // moves no focus (arrow at a row edge, OK on the focused button)
+    // still counts as activity for the hide/scrim deadlines. The focus
+    // tree alone cannot see those — activation shortcuts consume OK
+    // below the root handler. Always returns false.
+    HardwareKeyboard.instance.addHandler(_onRemoteKeyEvent);
     unawaited(
       FlutterVolumeController.updateShowSystemUI(false)
           .catchError((Object error) {
@@ -717,6 +728,7 @@ class AnimeWitcherPlayerControlsState
       );
     }
     FocusManager.instance.removeListener(_onFocusChange);
+    HardwareKeyboard.instance.removeHandler(_onRemoteKeyEvent);
     for (final s in _subscriptions) {
       s.cancel();
     }
@@ -730,6 +742,7 @@ class AnimeWitcherPlayerControlsState
     _scrubFocusNode.dispose();
     _nextEpFocusNode.dispose();
     _skipFocusNode.dispose();
+    _settingsFocusNode.dispose();
     _hideDeadline.cancel();
     _seekOverlayDeadline.cancel();
     _seekFeedback.dispose();
@@ -1069,7 +1082,7 @@ class AnimeWitcherPlayerControlsState
           }
         });
       }
-    } else {
+    } else if (!_isTv || !_promptHasFocus) {
       _returnFocusToRoot();
     }
   }
@@ -1079,7 +1092,9 @@ class AnimeWitcherPlayerControlsState
       _hideDeadline.cancel();
       setState(() => _isVisible = false);
       widget.onVisibilityChanged?.call(false);
-      _returnFocusToRoot();
+      // An explicit hide still hides, but never steals focus from a
+      // focused skip pill / next-episode prompt.
+      if (!_isTv || !_promptHasFocus) _returnFocusToRoot();
       // Reschedule scrim visibility on auto-hide.
       _metadataScrimKey.currentState?.resetSchedule();
     }
@@ -1166,6 +1181,56 @@ class AnimeWitcherPlayerControlsState
     }
   }
 
+  /// Whether the skip pill or the next-episode prompt holds primary
+  /// focus. The prompt's Cancel/skip-filler actions own their nodes, so
+  /// ancestry is checked as well as the two nodes held here.
+  bool get _promptHasFocus {
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null) return false;
+    if (identical(primary, _skipFocusNode) ||
+        identical(primary, _nextEpFocusNode)) {
+      return true;
+    }
+    final context = primary.context;
+    return context != null &&
+        (context.findAncestorWidgetOfExactType<NextEpisodeOverlay>() !=
+                null ||
+            context.findAncestorWidgetOfExactType<SkipSegmentOverlay>() !=
+                null);
+  }
+
+  /// Any D-pad/OK press is activity for the chrome deadlines, even one
+  /// that moves no focus. Never consumes the key.
+  bool _onRemoteKeyEvent(KeyEvent event) {
+    if (!mounted || !_isTv) return false;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.arrowUp &&
+        key != LogicalKeyboardKey.arrowDown &&
+        key != LogicalKeyboardKey.arrowLeft &&
+        key != LogicalKeyboardKey.arrowRight &&
+        key != LogicalKeyboardKey.select &&
+        key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter) {
+      return false;
+    }
+    // A dialog or picker above the player owns the remote; the panel,
+    // settings and blocking surfaces own it inside the player. Their
+    // keys must not restart deadlines behind them.
+    if (ModalRoute.of(context)?.isCurrent != true ||
+        _panelOpen ||
+        _settingsOpen ||
+        _anime4kSheetOpen ||
+        _rateDialog != null ||
+        _episodeChoice != null ||
+        _blockingSurfaceActive) {
+      return false;
+    }
+    if (_isVisible) _startHideTimer();
+    if (!_isPlaying) _metadataScrimKey.currentState?.noteActivity();
+    return false;
+  }
+
   void _startHideTimer() {
     // Hidden chrome and an active episode panel do not own an idle deadline.
     if (!_isVisible ||
@@ -1190,6 +1255,13 @@ class AnimeWitcherPlayerControlsState
 
   void _onHideDeadline() {
     if (!mounted || !_isPlaying) return;
+    // The skip pill / next-episode prompt is being acted on: defer the
+    // hide instead of hiding the chrome under it and stealing its focus
+    // back to the root. The next deadline re-checks.
+    if (_isTv && _promptHasFocus) {
+      _hideDeadline.restart();
+      return;
+    }
     setState(() => _isVisible = false);
     widget.onVisibilityChanged?.call(false);
     _returnFocusToRoot();
@@ -1501,6 +1573,21 @@ class AnimeWitcherPlayerControlsState
       _cancelHideTimer();
     } else {
       onUserInteraction();
+      if (_isTv) {
+        // Focus returns to the gear that opened the panel, not to Play
+        // (onUserInteraction's re-wake anchor, scheduled just above, so
+        // this later callback wins). The chrome was ExcludeFocus'd
+        // behind the panel; by the next frame it is reachable again.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              !_settingsOpen &&
+              _isVisible &&
+              !_panelOpen &&
+              _settingsFocusNode.context != null) {
+            _settingsFocusNode.requestFocus();
+          }
+        });
+      }
     }
   }
 
@@ -1508,6 +1595,39 @@ class AnimeWitcherPlayerControlsState
   bool closeSettingsPanel() {
     if (!_settingsOpen) return false;
     toggleSettingsPanel();
+    return true;
+  }
+
+  /// Hardware Back while the ⚙ panel is open: a sub-list steps back to
+  /// the main list first; only the main list closes the panel.
+  bool handleSettingsBack() {
+    if (!_settingsOpen) return false;
+    if (_isTv && _settingsPanelKey.currentState?.handleBack() == true) {
+      return true;
+    }
+    return closeSettingsPanel();
+  }
+
+  /// Back dismisses a visible next-episode prompt before it can exit
+  /// the player or hide the chrome. A prompt hidden behind the settings
+  /// panel or the episodes drawer is not the top layer, so it is left
+  /// alone for those layers' own Back steps.
+  bool dismissNextEpisodeOverlay() {
+    if (!_isTv || _settingsOpen || _panelOpen) return false;
+    final playback = ref.read(playerControllerProvider);
+    if (!playback.showNextEpisodeOverlay ||
+        playback.nextEpisodeTitle == null) {
+      return false;
+    }
+    ref.read(playerControllerProvider.notifier).dismissNextEpisodeOverlay();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_isVisible && !_panelOpen && _playFocusNode.context != null) {
+        _playFocusNode.requestFocus();
+      } else if (!_isVisible) {
+        _returnFocusToRoot();
+      }
+    });
     return true;
   }
 
@@ -1547,6 +1667,7 @@ class AnimeWitcherPlayerControlsState
     ref.watch(playerControllerProvider.select((s) => s.sourceSessionId));
     final qualityContext = _qualityContext();
     final panel = PlayerSettingsPanel(
+      key: _settingsPanelKey,
       scrollInsidePanel: inlinePortrait,
       showAnime4k: showEnhancement,
       anime4kMode: playerSettings.anime4kEnabled
@@ -1649,6 +1770,7 @@ class AnimeWitcherPlayerControlsState
         minSpeed: player.minSupportedPlaybackSpeed,
         maxSpeed: player.maxPlaybackSpeed,
         invalidated: dialog.future,
+        autofocusCurrentPreset: _isTv,
         onSpeedSelected: (rate) {
           if (!mounted || dialog.isCompleted) return;
           unawaited(
@@ -1763,6 +1885,10 @@ class AnimeWitcherPlayerControlsState
       tooltip: appText(context, english: 'Settings', arabic: 'الإعدادات'),
       onPressed: toggleSettingsPanel,
       highlight: _settingsOpen,
+      focusNode: _settingsFocusNode,
+      // Same TV glyph size and focus highlight as the neighbouring row
+      // buttons; false (the old look) everywhere else.
+      isTv: _isTv,
     );
     if (!recovery) return button;
     return Focus(
@@ -3089,13 +3215,35 @@ class AnimeWitcherPlayerControlsState
     // off while the sources side panel owns the screen.
     final chromeVisible = _isVisible && !_panelOpen;
     final compactPortrait = _portraitWatchHeader;
+    // The TV row carries speed/episodes/Anime4K/resize directly, but the
+    // quality/server choice lives only in the ⚙ panel — without the gear
+    // it was unreachable by remote. Append the same settings button the
+    // compact row uses (same toggleSettingsPanel), gated on the panel
+    // actually having content, mirroring _compactActions; the recovery
+    // case counts too, as it does in toggleSettingsPanel itself. The
+    // panel autofocuses its first tab when opened.
+    final hasSettingsPanel = PlayerSettingsPanel.hasContent(
+      showAnime4k: chromeActions.contains(PlayerChromeAction.anime4k),
+      showResize: chromeActions.contains(PlayerChromeAction.resize),
+      showSpeed: chromeActions.contains(PlayerChromeAction.playbackSpeed),
+      hasQuality:
+          ref.watch(
+            playerControllerProvider.select(
+              (state) => state.currentStream != null,
+            ),
+          ) ||
+          _canRecoverSource,
+    );
     final bottomActions = _isTv
-        ? actions
+        ? <Widget>[...actions, if (hasSettingsPanel) _settingsButton()]
         : _compactActions(chromeActions, l10n, keyHints: isDesktop);
     return FocusTraversalGroup(
       policy: ReadingOrderTraversalPolicy(),
       child: ExcludeFocus(
-        excluding: !chromeVisible,
+        // The open ⚙ panel is modal on TV: D-pad traversal must not
+        // wander into the chrome behind it (the gear included; focus
+        // returns there when the panel closes).
+        excluding: !chromeVisible || (_isTv && _settingsOpen),
         child: IgnorePointer(
           ignoring: !chromeVisible,
           child: PlayerChromeFade(
@@ -3297,7 +3445,7 @@ class AnimeWitcherPlayerControlsState
     final label = error ?? _blockingSurfaceLabel(phase);
     final portraitWatchHeader = _portraitWatchHeader;
     final showErrorCard = portraitWatchHeader && failed;
-    return GestureDetector(
+    final loading = GestureDetector(
       onTapUp: (details) {
         if (!_isSecondTap(details)) return;
         _tapPosition = details.globalPosition;
@@ -3399,6 +3547,13 @@ class AnimeWitcherPlayerControlsState
           ],
         ),
       ),
+    );
+    // Same modal rule as the transport chrome: while the ⚙ panel is
+    // open on TV, the top bar / startup actions behind it (recovery
+    // gear included) stay out of D-pad traversal.
+    return ExcludeFocus(
+      excluding: _isTv && _settingsOpen,
+      child: loading,
     );
   }
 }

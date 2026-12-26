@@ -200,12 +200,14 @@ class AppSideMenuScope extends InheritedWidget {
 /// The round menu button a page puts in its top-left corner, the way the
 /// side menu comes from that side. Page controls hide when the top bar
 /// supplies the menu button.
-class AppSideMenuButton extends StatelessWidget {
+class AppSideMenuButton extends StatefulWidget {
   const AppSideMenuButton({
     super.key,
     this.overArtwork = false,
     this.padding = EdgeInsets.zero,
     this.inNavigationBar = false,
+    this.isTv = false,
+    this.focusNode,
   });
 
   /// White on dark glass, for home's artwork.
@@ -217,36 +219,63 @@ class AppSideMenuButton extends StatelessWidget {
   /// Keeps the navigation bar's control available when page buttons are hidden.
   final bool inNavigationBar;
 
+  /// In the TV dock the button is bigger and carries a clear focus ring:
+  /// it is how every side-menu destination is reached with the remote.
+  final bool isTv;
+
+  /// Owned by the shell when the button sits in the TV dock.
+  final FocusNode? focusNode;
+
   static const double size = 40;
+
+  @override
+  State<AppSideMenuButton> createState() => _AppSideMenuButtonState();
+}
+
+class _AppSideMenuButtonState extends State<AppSideMenuButton> {
+  bool _isFocused = false;
 
   @override
   Widget build(BuildContext context) {
     final scope = AppSideMenuScope.maybeOf(context);
-    if (scope == null || (!scope.showPageButtons && !inNavigationBar)) {
+    if (scope == null ||
+        (!scope.showPageButtons && !widget.inNavigationBar)) {
       return const SizedBox.shrink();
     }
     final colors = Theme.of(context).colorScheme;
-    final foreground = overArtwork ? Colors.white : colors.onSurface;
+    final foreground = widget.overArtwork ? Colors.white : colors.onSurface;
+    final dimension = widget.isTv ? 56.0 : AppSideMenuButton.size;
     final button = Material(
-      color: overArtwork
+      color: widget.overArtwork
           ? Colors.black.withValues(alpha: 0.35)
           : colors.surfaceContainerHighest.withValues(alpha: 0.7),
       shape: CircleBorder(
-        side: BorderSide(color: foreground.withValues(alpha: 0.12)),
+        side: widget.isTv && _isFocused
+            ? BorderSide(color: colors.primary, width: 3)
+            : BorderSide(color: foreground.withValues(alpha: 0.12)),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: const ValueKey<String>('app-side-menu-button'),
+        focusNode: widget.focusNode,
+        focusColor: widget.isTv
+            ? colors.primary.withValues(alpha: 0.18)
+            : null,
+        onFocusChange: (focused) => setState(() => _isFocused = focused),
         onTap: scope.open,
         child: SizedBox.square(
-          dimension: size,
-          child: Icon(Icons.menu_rounded, size: 22, color: foreground),
+          dimension: dimension,
+          child: Icon(
+            Icons.menu_rounded,
+            size: widget.isTv ? 30 : 22,
+            color: foreground,
+          ),
         ),
       ),
     );
     final slide = scope.slide;
     return Padding(
-      padding: padding,
+      padding: widget.padding,
       child: Tooltip(
         message: appText(context, english: 'Menu', arabic: 'القائمة'),
         child: slide == null
@@ -283,6 +312,7 @@ class AppSideMenuShell extends StatefulWidget {
     this.entries = const <AppSideMenuEntry>[],
     this.entriesBuilder,
     this.showPageMenuButtons = true,
+    this.isTv = false,
   });
 
   /// The pages under the tabs, after a divider.
@@ -311,19 +341,25 @@ class AppSideMenuShell extends StatefulWidget {
 
   final bool showPageMenuButtons;
 
+  /// Android TV: a wider menu whose first row takes remote focus when it
+  /// opens. Phone behaviour is unchanged.
+  final bool isTv;
+
   /// The menu keeps its normal column, with more room for enlarged labels.
   static double menuWidthFor(
     double screenWidth, {
     double scaledLabelSize = _sideMenuLabelBaseSize,
+    bool isTv = false,
   }) {
+    final maxWidth = isTv ? 440.0 : _sideMenuMaxWidth;
     final ordinaryLimit = screenWidth * 0.8;
     if (scaledLabelSize < _sideMenuLargeLabelSize) {
-      return math.min(ordinaryLimit, _sideMenuMaxWidth);
+      return math.min(ordinaryLimit, maxWidth);
     }
     final labelGrowth = (scaledLabelSize - _sideMenuLabelBaseSize).clamp(0, 28);
     return math.min(
       math.max(ordinaryLimit, screenWidth - kMinInteractiveDimension),
-      _sideMenuMaxWidth + labelGrowth * 6,
+      maxWidth + labelGrowth * 6,
     );
   }
 
@@ -457,6 +493,7 @@ class _AppSideMenuShellState extends State<AppSideMenuShell>
         final width = AppSideMenuShell.menuWidthFor(
           constraints.maxWidth,
           scaledLabelSize: scaledLabelSize,
+          isTv: widget.isTv,
         );
         GestureDetector draggable({
           Key? key,
@@ -477,6 +514,7 @@ class _AppSideMenuShellState extends State<AppSideMenuShell>
         // The menu's content changes with the shell or its own providers,
         // not with the animation. Keep it mounted while translating it.
         Widget panel(List<AppSideMenuEntry> entries) => AppSideMenuPanel(
+          isTv: widget.isTv,
           destinations: widget.destinations,
           currentBranchIndex: widget.currentBranchIndex,
           entries: entries,
@@ -703,6 +741,7 @@ class AppSideMenuPanel extends StatefulWidget {
     this.entries = const <AppSideMenuEntry>[],
     this.onEntry,
     this.slide,
+    this.isTv = false,
   });
 
   final List<TaskbarDestination> destinations;
@@ -715,6 +754,10 @@ class AppSideMenuPanel extends StatefulWidget {
 
   /// The enclosing drawer's travel, when one hosts this panel.
   final Animation<double>? slide;
+
+  /// Android TV: rows carry a focus ring and the first row takes focus
+  /// when the drawer finishes opening.
+  final bool isTv;
 
   @override
   State<AppSideMenuPanel> createState() => _AppSideMenuPanelState();
@@ -731,6 +774,54 @@ typedef _DrawerEntryLook = ({
 class _AppSideMenuPanelState extends State<AppSideMenuPanel> {
   late final _account = Consumer(builder: _buildAccount);
   late final _close = Consumer(builder: _buildClose);
+
+  /// The first menu row: on TV it takes focus when the drawer finishes
+  /// opening, so the remote lands somewhere visible instead of on the
+  /// drawer scope. The account banner above it stays one Up away.
+  final _firstRowFocusNode = FocusNode(debugLabel: 'side menu first row');
+  bool _drawerWasOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.slide?.addListener(_onSlide);
+  }
+
+  @override
+  void didUpdateWidget(covariant AppSideMenuPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.slide != oldWidget.slide) {
+      oldWidget.slide?.removeListener(_onSlide);
+      widget.slide?.addListener(_onSlide);
+      _drawerWasOpen = false;
+    }
+    // The device profile can resolve to TV after the panel mounts.
+    if (widget.isTv && !oldWidget.isTv) _onSlide();
+  }
+
+  @override
+  void dispose() {
+    widget.slide?.removeListener(_onSlide);
+    _firstRowFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _onSlide() {
+    final open = (widget.slide?.value ?? 0) >= 1;
+    if (open && !_drawerWasOpen && widget.isTv) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !widget.isTv ||
+            (widget.slide?.value ?? 0) < 1 ||
+            _firstRowFocusNode.hasPrimaryFocus) {
+          return;
+        }
+        _firstRowFocusNode.requestFocus();
+      });
+    }
+    _drawerWasOpen = open;
+  }
+
   var _rows = <String, _SideMenuRow>{};
   ListView? _retainedList;
   (AppLocalizations, Color, int)? _listEnvironment;
@@ -792,6 +883,11 @@ class _AppSideMenuPanelState extends State<AppSideMenuPanel> {
       child: InkWell(
         key: const ValueKey<String>('app-side-menu-account'),
         borderRadius: BorderRadius.circular(16),
+        // A clear focus wash on TV; the avatar inside is not its own
+        // D-pad stop (it opens the same page as the banner).
+        focusColor: widget.isTv
+            ? colors.primary.withValues(alpha: 0.25)
+            : null,
         onTap: _openAccount,
         child: ClipRRect(
           key: const ValueKey<String>('app-side-menu-account-banner'),
@@ -818,7 +914,12 @@ class _AppSideMenuPanelState extends State<AppSideMenuPanel> {
                   padding: EdgeInsets.fromLTRB(56, signedIn ? 56 : 10, 12, 10),
                   child: Row(
                     children: [
-                      AccountAvatarButton(onTap: _openAccount, size: 80),
+                      ExcludeFocus(
+                        child: AccountAvatarButton(
+                          onTap: _openAccount,
+                          size: 80,
+                        ),
+                      ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
@@ -947,6 +1048,7 @@ class _AppSideMenuPanelState extends State<AppSideMenuPanel> {
     // unaffected rows needs fresh InkWell or text widgets on that first frame.
     final previousRows = _rows;
     _rows = {};
+    var rowIndex = 0;
     Widget row({
       required String id,
       required IconData icon,
@@ -954,12 +1056,15 @@ class _AppSideMenuPanelState extends State<AppSideMenuPanel> {
       required bool selected,
       required VoidCallback onTap,
     }) {
+      final focusNode = rowIndex++ == 0 ? _firstRowFocusNode : null;
       final previous = previousRows[id];
       return _rows[id] =
           previous != null &&
               previous.icon == icon &&
               previous.label == label &&
-              previous.selected == selected
+              previous.selected == selected &&
+              previous.isTv == widget.isTv &&
+              previous.focusNode == focusNode
           ? previous
           : _SideMenuRow(
               key: ValueKey<String>(id),
@@ -967,6 +1072,8 @@ class _AppSideMenuPanelState extends State<AppSideMenuPanel> {
               label: label,
               selected: selected,
               onTap: onTap,
+              isTv: widget.isTv,
+              focusNode: focusNode,
             );
     }
 
@@ -1031,67 +1138,103 @@ class _AppSideMenuPanelState extends State<AppSideMenuPanel> {
   }
 }
 
-class _SideMenuRow extends StatelessWidget {
+class _SideMenuRow extends StatefulWidget {
   const _SideMenuRow({
     super.key,
     required this.icon,
     required this.label,
     required this.selected,
     required this.onTap,
+    this.isTv = false,
+    this.focusNode,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool isTv;
+  final FocusNode? focusNode;
+
+  @override
+  State<_SideMenuRow> createState() => _SideMenuRowState();
+}
+
+class _SideMenuRowState extends State<_SideMenuRow> {
+  bool _isFocused = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final accent = colors.primary;
+    final isTv = widget.isTv;
     final wrapLabel =
         _scaledSideMenuLabelSize(context) >= _sideMenuLargeLabelSize;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
       child: Semantics(
         button: true,
-        selected: selected,
-        label: label,
-        child: Material(
-          color: selected ? accent.withValues(alpha: 0.14) : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-          child: InkWell(
+        selected: widget.selected,
+        label: widget.label,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-              child: Row(
-                children: [
-                  Icon(
-                    icon,
-                    size: 24,
-                    color: selected ? accent : colors.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: ExcludeSemantics(
-                      child: Text(
-                        label,
-                        maxLines: wrapLabel ? null : 1,
-                        overflow: wrapLabel
-                            ? TextOverflow.clip
-                            : TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: selected ? colors.onSurface : null,
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w500,
+            border: Border.all(
+              color: isTv && _isFocused ? accent : Colors.transparent,
+              width: isTv ? 3 : 0,
+            ),
+          ),
+          child: Material(
+            color: widget.selected
+                ? accent.withValues(alpha: 0.14)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              focusNode: widget.focusNode,
+              focusColor: isTv
+                  ? accent.withValues(alpha: 0.14)
+                  : null,
+              onFocusChange: (focused) =>
+                  setState(() => _isFocused = focused),
+              onTap: widget.onTap,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: isTv ? 16 : 13,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      widget.icon,
+                      size: isTv ? 28 : 24,
+                      color: widget.selected
+                          ? accent
+                          : colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: ExcludeSemantics(
+                        child: Text(
+                          widget.label,
+                          maxLines: wrapLabel ? null : 1,
+                          overflow: wrapLabel
+                              ? TextOverflow.clip
+                              : TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: widget.selected ? colors.onSurface : null,
+                            fontSize: isTv ? 18 : null,
+                            fontWeight: widget.selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

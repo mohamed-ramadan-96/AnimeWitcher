@@ -260,6 +260,16 @@ class PlayerMetadataScrimState extends State<PlayerMetadataScrim>
     _scheduleMetadataVisibility();
   }
 
+  /// A remote key press is activity even when it moves no focus: a
+  /// visible scrim steps aside and the eight-second wait starts over,
+  /// instead of the panel arriving (or staying) mid-navigation.
+  /// TV only; desktop scheduling is unchanged.
+  void noteActivity() {
+    if (!widget.isTv) return;
+    if (_isVisible) _hideScrim();
+    _scheduleMetadataVisibility();
+  }
+
   void _showScrim() {
     if (!mounted || _isVisible) return;
     setState(() => _isVisible = true);

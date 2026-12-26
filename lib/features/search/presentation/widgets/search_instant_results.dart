@@ -39,6 +39,7 @@ class SearchInstantResults extends StatefulWidget {
     this.characters = const <Actor>[],
     this.onOpenCharacter,
     this.firstFocusNode,
+    this.firstTabFocusNode,
     this.onClose,
   });
 
@@ -61,6 +62,11 @@ class SearchInstantResults extends StatefulWidget {
 
   /// Focus for the best match, so the arrow keys reach the results.
   final FocusNode? firstFocusNode;
+
+  /// Focus for the first tab, so Down from the search field lands on the
+  /// tab row (and from there See-all/Close) instead of skipping past it to
+  /// the best match. Owned by the caller, like [firstFocusNode].
+  final FocusNode? firstTabFocusNode;
 
   static bool isMovie(MultimediaItem item) =>
       item.contentType == MultimediaContentType.movie;
@@ -271,7 +277,8 @@ class _SearchInstantResultsState extends State<SearchInstantResults> {
             FocusManager.instance.primaryFocus != null) {
           return;
         }
-        final all = _mediaTabFocus[_ResultKind.all];
+        final all =
+            widget.firstTabFocusNode ?? _mediaTabFocus[_ResultKind.all];
         if (all != null && all.context != null && all.canRequestFocus) {
           FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
             all,
@@ -359,7 +366,9 @@ class _SearchInstantResultsState extends State<SearchInstantResults> {
         padding: const EdgeInsetsDirectional.only(end: 8),
         child: ChoiceChip(
           key: ValueKey<String>('search-instant-tab-${kind.name}'),
-          focusNode: kind == _ResultKind.characters
+          focusNode: kind == _ResultKind.all && widget.firstTabFocusNode != null
+              ? widget.firstTabFocusNode
+              : kind == _ResultKind.characters
               ? null
               : _mediaTabFocus.putIfAbsent(kind, FocusNode.new),
           selected: _kind == kind,

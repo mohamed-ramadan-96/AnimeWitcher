@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 // [ScrollDirection] is defined in the rendering layer and is not re-exported
 // by material.dart, so it must be imported explicitly.
 import 'package:flutter/rendering.dart' show ScrollCacheExtent, ScrollDirection;
+
+import '../../core/utils/responsive_breakpoints.dart';
 
 /// A horizontal list whose cards snap into view whenever the user lifts
 /// their finger.
@@ -197,6 +201,13 @@ class _PagedRailState extends State<PagedRail> {
 
   @override
   Widget build(BuildContext context) {
+    // On TV every built off-screen card is a D-pad focus candidate, so cap
+    // how far ahead rails build (callers ask for up to 1200). ~300 keeps
+    // the next card or two mounted for traversal without a screenful of
+    // invisible stops. Phones/desktops keep the caller's extent.
+    final cacheExtent = context.isTv
+        ? math.min(widget.cacheExtent, 300.0)
+        : widget.cacheExtent;
     final Widget listView = widget.separatorBuilder != null
         ? ListView.separated(
             controller: _controller,
@@ -208,7 +219,7 @@ class _PagedRailState extends State<PagedRail> {
             physics: widget.physics,
             reverse: widget.reverse,
             clipBehavior: widget.clipBehavior,
-            scrollCacheExtent: ScrollCacheExtent.pixels(widget.cacheExtent),
+            scrollCacheExtent: ScrollCacheExtent.pixels(cacheExtent),
             itemBuilder: widget.itemBuilder,
           )
         : ListView.builder(
@@ -221,7 +232,7 @@ class _PagedRailState extends State<PagedRail> {
             physics: widget.physics,
             reverse: widget.reverse,
             clipBehavior: widget.clipBehavior,
-            scrollCacheExtent: ScrollCacheExtent.pixels(widget.cacheExtent),
+            scrollCacheExtent: ScrollCacheExtent.pixels(cacheExtent),
             itemBuilder: widget.itemBuilder,
           );
 

@@ -150,10 +150,14 @@ class _LibrarySelectionPaneState<Owner extends Object>
     });
     if (_ids.isEmpty) {
       _dock.hide();
-    } else {
-      if (!_dock.isShowing) _dock.show();
-      if (!_focus.hasFocus) _focus.requestFocus();
+    } else if (!_dock.isShowing) {
+      _dock.show();
     }
+    // No requestFocus on the wrapper node: it is invisible and
+    // skipTraversal, so taking primary focus would leave a D-pad user
+    // with no visible focus. The node stays as an ancestor key handler
+    // (Escape), which still receives events bubbling from the focused
+    // card or dock button inside it.
   }
 
   void _selectAll() {

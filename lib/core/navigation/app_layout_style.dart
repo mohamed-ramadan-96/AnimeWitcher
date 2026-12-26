@@ -61,11 +61,15 @@ List<AppLayoutStyle> appLayoutChoices({required bool wide}) =>
 
 /// The style actually drawn: the stored choice when this kind of screen
 /// offers it ([isDesktopPlatform] for a desktop or a tablet), the dock
-/// otherwise or before anything was chosen.
+/// otherwise or before anything was chosen. A TV always gets the dock —
+/// scaled up, with a remote key that lands focus on it — whatever layout
+/// was stored on another screen.
 AppLayoutStyle effectiveAppLayout({
   required AppLayoutStyle? stored,
   required bool isDesktopPlatform,
+  bool isTv = false,
 }) {
+  if (isTv) return AppLayoutStyle.dock;
   // Wide screens offer every style; a handset always uses the dock.
   return isDesktopPlatform
       ? (stored ?? AppLayoutStyle.dock)

@@ -18,6 +18,8 @@ import 'global_statistics_screen.dart';
 import 'seasons_screen.dart';
 import 'witanime_website_screen.dart';
 import '../../../core/utils/localized_text.dart';
+import '../../../core/providers/device_info_provider.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 import 'more_sidebar_shell.dart';
 
 class MoreScreen extends ConsumerWidget {
@@ -56,6 +58,11 @@ class MoreScreen extends ConsumerWidget {
     final twoPane =
         usableWidth >= twoPaneMinimumWidth &&
         size.height >= twoPaneMinimumShortestSide;
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv == true,
+      ),
+    );
     final headerTop = appPageAdaptiveHeaderContentTopInset(context);
     final pageTitle = appText(context, english: 'More', arabic: 'المزيد');
     if (twoPane) {
@@ -70,7 +77,10 @@ class MoreScreen extends ConsumerWidget {
           top: false,
           bottom: false,
           minimum: EdgeInsets.only(top: headerTop),
-          child: MoreSidebarShell(
+          // On TV, entering More lands focus on the first sidebar row.
+          child: TvEntryFocus(
+            enabled: isTv,
+            child: MoreSidebarShell(
             header: const _MoreSidebarAccountHeader(),
             groups: <MoreDestinationGroup>[
               MoreDestinationGroup(
@@ -152,6 +162,7 @@ class MoreScreen extends ConsumerWidget {
                 ],
               ),
             ],
+            ),
           ),
         ),
       );
@@ -193,8 +204,12 @@ class MoreScreen extends ConsumerWidget {
           AppSideMenuButton(padding: EdgeInsetsDirectional.only(end: 12)),
         ],
       ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
+      // Inert on phones (isTv false); on a narrow TV window the first
+      // tile takes focus on entry.
+      body: TvEntryFocus(
+        enabled: isTv,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
           16 + MediaQuery.paddingOf(context).left,
           headerTop + 12,
           16 + MediaQuery.paddingOf(context).right,
@@ -382,6 +397,7 @@ class MoreScreen extends ConsumerWidget {
             ],
           ),
         ],
+        ),
       ),
     );
   }

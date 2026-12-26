@@ -367,6 +367,8 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
         }
         final source = row.source!;
         return ListTile(
+          // Remote landing spot: first playable source row.
+          autofocus: index == rows.indexWhere((r) => r.heading == null),
           contentPadding: const EdgeInsetsDirectional.only(start: 36, end: 20),
           leading: Icon(
             widget.forDownload

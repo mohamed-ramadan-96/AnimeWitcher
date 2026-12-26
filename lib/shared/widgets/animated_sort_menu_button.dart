@@ -93,6 +93,13 @@ class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
 
     return PopupMenuButton<String>(
       enabled: widget.items.isNotEmpty,
+      // Open with the current sort as the menu's focused entry so a D-pad
+      // starts on the selected row instead of nowhere. The single custom
+      // entry below reports that it represents this value.
+      initialValue:
+          widget.items.any((item) => item.value == widget.selectedValue)
+          ? widget.selectedValue
+          : null,
       tooltip: widget.tooltip,
       borderRadius: BorderRadius.circular(widget.size / 2),
       padding: EdgeInsets.zero,
@@ -124,6 +131,7 @@ class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
         var picked = false;
         return [
           _SortMenuEntry(
+            selectedValue: selected,
             child: Builder(
               builder: (popupContext) {
                 final route = ModalRoute.of(popupContext);
@@ -180,15 +188,18 @@ class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
 // A single painted surface, not a disabled menu item that merges all the
 // choices into a single unavailable accessibility node.
 class _SortMenuEntry extends PopupMenuEntry<String> {
-  const _SortMenuEntry({required this.child});
+  const _SortMenuEntry({required this.selectedValue, required this.child});
 
+  final String selectedValue;
   final Widget child;
 
   @override
-  double get height => 48; // Not used: there is no PopupMenu initialValue.
+  double get height => 48;
 
+  // The panel is one entry holding every row; claiming the selected value
+  // is what lets the popup route focus it via initialValue on open.
   @override
-  bool represents(String? value) => false;
+  bool represents(String? value) => value != null && value == selectedValue;
 
   @override
   State<_SortMenuEntry> createState() => _SortMenuEntryState();

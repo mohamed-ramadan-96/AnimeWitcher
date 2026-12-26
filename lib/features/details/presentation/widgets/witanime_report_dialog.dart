@@ -5,6 +5,7 @@ import 'package:animewitcher/core/utils/localized_text.dart';
 
 import '../../../../core/extensions/providers/witanime_support_service.dart';
 import '../../../../core/services/notification_service.dart';
+import '../../../../shared/widgets/dpad_text_field_exit.dart';
 
 Future<void> showWitanimeReportDialog(
   BuildContext context,
@@ -232,16 +233,22 @@ class _WitanimeReportDialogState extends ConsumerState<_WitanimeReportDialog> {
             ],
             Semantics(
               label: largeText ? note : null,
-              child: TextField(
-                controller: _detailsController,
-                enabled: !_submitting,
-                onChanged: (_) {
-                  if (_error != null) setState(() => _error = null);
-                },
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: largeText ? null : note,
-                  border: const OutlineInputBorder(),
+              // Multiline: caret arrows stay, Escape drops focus so a
+              // remote can reach the dialog actions.
+              child: DpadExitFocus(
+                multiline: true,
+                builder: (focusNode) => TextField(
+                  controller: _detailsController,
+                  focusNode: focusNode,
+                  enabled: !_submitting,
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: largeText ? null : note,
+                    border: const OutlineInputBorder(),
+                  ),
                 ),
               ),
             ),

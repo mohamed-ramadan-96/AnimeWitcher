@@ -19,6 +19,8 @@ import '../../../core/utils/layout_constants.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
 import '../../../core/utils/window_controls_inset.dart';
 import '../../../core/providers/anime_data_source_settings_provider.dart';
+import '../../../core/providers/device_info_provider.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 import '../../../core/providers/interface_effects_provider.dart';
 import '../../../core/theme/theme_provider.dart';
 
@@ -46,6 +48,7 @@ import '../../../core/navigation/app_layout_style.dart';
 import '../../home/presentation/home_sections_provider.dart';
 import '../../home/presentation/latest_episodes_provider.dart';
 import '../../../shared/widgets/app_layout_picker.dart';
+import '../../../shared/widgets/glass_dialog.dart';
 import '../../player/data/anime4k.dart';
 import 'widgets/anime4k_dialog.dart';
 
@@ -161,8 +164,23 @@ class SettingsScreen extends ConsumerWidget {
     final (header, heading) = _settingsHeader(context, title, canPop);
     final topInset =
         MediaQuery.paddingOf(context).top + header.preferredSize.height;
-    Widget settingsList() =>
-        _buildSettingsList(context, ref, heading: heading, topInset: topInset);
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv == true,
+      ),
+    );
+    // On TV the first row takes focus when this screen becomes visible
+    // (branch switch or pushed route); see TvEntryFocus for why a plain
+    // autofocus would fire while the branch is still hidden.
+    Widget settingsList() => TvEntryFocus(
+      enabled: isTv,
+      child: _buildSettingsList(
+        context,
+        ref,
+        heading: heading,
+        topInset: topInset,
+      ),
+    );
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: header,
@@ -683,12 +701,20 @@ class _SettingsSectionView extends ConsumerWidget {
             defaultHomeScreen: s.defaultHomeScreen,
             taskbarOrder: s.taskbarOrder,
             hiddenTaskbarItems: s.hiddenTaskbarItems,
+            navBarButtonKeyId: s.effectiveNavBarButtonKeyId,
           ),
         ),
       );
       final usesNativeHome = sectionRef.watch(
         activeProviderProvider.select(
           (catalog) => originalHomeSource(catalog) != null,
+        ),
+      );
+      // TV always uses the dock (see effectiveAppLayout), so the layout
+      // picker would offer choices that have no effect there.
+      final isTv = sectionRef.watch(
+        deviceProfileProvider.select(
+          (state) => state.asData?.value.isTv == true,
         ),
       );
       return [
@@ -742,7 +768,6 @@ class _SettingsSectionView extends ConsumerWidget {
             settings.taskbarOrder,
             settings.hiddenTaskbarItems,
           ),
-          isLast: !usesNativeHome && !appLayoutsAvailable(context),
         ),
         if (usesNativeHome)
           SettingsTile(
@@ -763,9 +788,8 @@ class _SettingsSectionView extends ConsumerWidget {
               routeContext,
               ref.read(homeSectionDescriptorsProvider),
             ),
-            isLast: !appLayoutsAvailable(context),
           ),
-        if (appLayoutsAvailable(context))
+        if (appLayoutsAvailable(context) && !isTv)
           SettingsTile(
             icon: Icons.view_quilt_rounded,
             title: appText(
@@ -778,8 +802,23 @@ class _SettingsSectionView extends ConsumerWidget {
                         AppLayoutStyle.dock)
                     .label(english: appUsesEnglish(context)),
             onTap: () => showAppLayoutPicker(routeContext, ref),
-            isLast: true,
           ),
+        SettingsTile(
+          key: const ValueKey<String>('settings-nav-bar-button'),
+          icon: Icons.settings_remote_rounded,
+          title: appText(
+            context,
+            english: 'Navigation bar button',
+            arabic: 'زر شريط التنقل',
+          ),
+          subtitle: _navBarButtonKeyName(context, settings.navBarButtonKeyId),
+          onTap: () => _showNavBarButtonCaptureDialog(
+            routeContext,
+            ref,
+            settings.navBarButtonKeyId,
+          ),
+          isLast: true,
+        ),
       ];
     }
 
@@ -1332,9 +1371,14 @@ class _Anime4kQuickSettingsState extends ConsumerState<_Anime4kQuickSettings> {
           english: 'Enable Anime4K',
           arabic: 'تشغيل Anime4K',
         ),
-        child: Switch(
-          value: settings.anime4kEnabled,
-          onChanged: _saving ? null : (on) => _save(enable: on),
+        // One D-pad stop for the row itself (OK opens full setup, which
+        // has its own enable switch); the mode chips below stay reachable.
+        // Touch toggling and semantics are unchanged.
+        child: ExcludeFocus(
+          child: Switch(
+            value: settings.anime4kEnabled,
+            onChanged: _saving ? null : (on) => _save(enable: on),
+          ),
         ),
       ),
       onTap: _saving
@@ -1754,4 +1798,238 @@ class _HomeSettingsPreview extends ConsumerWidget {
       mangaTab: ref.watch(mangaHasOwnTabProvider),
     ),
   );
+}
+
+/// Friendly name for the remote key that jumps focus to the navigation
+/// bar, shown on its settings tile.
+String _navBarButtonKeyName(BuildContext context, int keyId) {
+  final key = LogicalKeyboardKey.findKeyByKeyId(keyId);
+  return switch (key) {
+    LogicalKeyboardKey.contextMenu => appText(
+      context,
+      english: 'Menu',
+      arabic: 'زر القائمة',
+    ),
+    LogicalKeyboardKey.mediaPlayPause => appText(
+      context,
+      english: 'Play/Pause',
+      arabic: 'تشغيل/إيقاف',
+    ),
+    LogicalKeyboardKey.mediaPlay => appText(
+      context,
+      english: 'Play',
+      arabic: 'تشغيل',
+    ),
+    LogicalKeyboardKey.mediaPause => appText(
+      context,
+      english: 'Pause',
+      arabic: 'إيقاف مؤقت',
+    ),
+    LogicalKeyboardKey.mediaStop => appText(
+      context,
+      english: 'Stop',
+      arabic: 'إيقاف',
+    ),
+    LogicalKeyboardKey.mediaTrackNext => appText(
+      context,
+      english: 'Next track',
+      arabic: 'التالي',
+    ),
+    LogicalKeyboardKey.mediaTrackPrevious => appText(
+      context,
+      english: 'Previous track',
+      arabic: 'السابق',
+    ),
+    LogicalKeyboardKey.audioVolumeUp => appText(
+      context,
+      english: 'Volume up',
+      arabic: 'رفع الصوت',
+    ),
+    LogicalKeyboardKey.audioVolumeDown => appText(
+      context,
+      english: 'Volume down',
+      arabic: 'خفض الصوت',
+    ),
+    LogicalKeyboardKey.audioVolumeMute => appText(
+      context,
+      english: 'Mute',
+      arabic: 'كتم الصوت',
+    ),
+    _ => key?.keyLabel.isNotEmpty == true
+        ? key!.keyLabel
+        : appText(context, english: 'Key $keyId', arabic: 'زر $keyId'),
+  };
+}
+
+/// Keys the navigation-bar button may not take over: the D-pad, OK and
+/// Back are how the remote drives everything else.
+const _reservedNavBarKeys = <LogicalKeyboardKey>[
+  LogicalKeyboardKey.arrowUp,
+  LogicalKeyboardKey.arrowDown,
+  LogicalKeyboardKey.arrowLeft,
+  LogicalKeyboardKey.arrowRight,
+  LogicalKeyboardKey.select,
+  LogicalKeyboardKey.enter,
+  LogicalKeyboardKey.numpadEnter,
+  LogicalKeyboardKey.space,
+  LogicalKeyboardKey.escape,
+  LogicalKeyboardKey.goBack,
+  LogicalKeyboardKey.browserBack,
+  LogicalKeyboardKey.tab,
+  LogicalKeyboardKey.shiftLeft,
+  LogicalKeyboardKey.shiftRight,
+  LogicalKeyboardKey.controlLeft,
+  LogicalKeyboardKey.controlRight,
+  LogicalKeyboardKey.altLeft,
+  LogicalKeyboardKey.altRight,
+  LogicalKeyboardKey.metaLeft,
+  LogicalKeyboardKey.metaRight,
+  LogicalKeyboardKey.capsLock,
+];
+
+Future<void> _showNavBarButtonCaptureDialog(
+  BuildContext context,
+  WidgetRef ref,
+  int currentKeyId,
+) async {
+  final keyId = await showGlassDialog<int>(
+    context: context,
+    builder: (_) => _NavBarButtonCaptureDialog(currentKeyId: currentKeyId),
+  );
+  if (keyId == null || keyId == currentKeyId) return;
+  await ref.read(generalSettingsProvider.notifier).setNavBarButtonKeyId(keyId);
+}
+
+/// Captures the next remote key as the navigation-bar button. The dialog
+/// owns focus, so the captured press does nothing else; Back/Escape
+/// cancels, arrows still move between the dialog's own buttons, and a
+/// reserved key is refused with a warning instead of closing.
+class _NavBarButtonCaptureDialog extends StatefulWidget {
+  const _NavBarButtonCaptureDialog({required this.currentKeyId});
+
+  final int currentKeyId;
+
+  @override
+  State<_NavBarButtonCaptureDialog> createState() =>
+      _NavBarButtonCaptureDialogState();
+}
+
+class _NavBarButtonCaptureDialogState
+    extends State<_NavBarButtonCaptureDialog> {
+  bool _rejected = false;
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    // Swallow repeats: holding the captured key must not act again
+    // underneath once the dialog closes.
+    if (event is KeyRepeatEvent) return KeyEventResult.handled;
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      Navigator.pop<int>(context);
+      return KeyEventResult.handled;
+    }
+    // Hardware Back pops the dialog through the navigation channel;
+    // handling its redundant key event too could pop twice.
+    if (key == LogicalKeyboardKey.goBack ||
+        key == LogicalKeyboardKey.browserBack) {
+      return KeyEventResult.ignored;
+    }
+    // Arrows belong to the dialog while it is open (Cancel / Reset);
+    // they are refused as a mapping by simply never being captured.
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      return KeyEventResult.ignored;
+    }
+    if (_reservedNavBarKeys.contains(key)) {
+      setState(() => _rejected = true);
+      return KeyEventResult.handled;
+    }
+    Navigator.pop<int>(context, key.keyId);
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final isDefault =
+        widget.currentKeyId == LogicalKeyboardKey.contextMenu.keyId;
+    return Focus(
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: AlertDialog(
+        surfaceTintColor: Colors.transparent,
+        title: Text(
+          appText(
+            context,
+            english: 'Navigation bar button',
+            arabic: 'زر شريط التنقل',
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              appText(
+                context,
+                english:
+                    'Press a button on the remote. It will move focus '
+                    'straight to the navigation bar on TV.',
+                arabic:
+                    'اضغط زرًا في الريموت، وسيُستخدم لنقل التركيز مباشرة '
+                    'إلى شريط التنقل على التلفزيون.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              appText(
+                context,
+                english:
+                    'Current: ${_navBarButtonKeyName(context, widget.currentKeyId)}',
+                arabic:
+                    'الحالي: ${_navBarButtonKeyName(context, widget.currentKeyId)}',
+              ),
+            ),
+            if (_rejected) ...[
+              const SizedBox(height: 12),
+              Text(
+                appText(
+                  context,
+                  english:
+                      'That button is needed for navigation and cannot '
+                      'be used. Press another one.',
+                  arabic:
+                      'هذا الزر لازم للتنقل ولا يمكن استخدامه. اضغط زرًا آخر.',
+                ),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: isDefault
+                ? null
+                : () => Navigator.pop<int>(
+                    context,
+                    LogicalKeyboardKey.contextMenu.keyId,
+                  ),
+            child: Text(
+              appText(
+                context,
+                english: 'Reset to Menu',
+                arabic: 'إعادة لزر القائمة',
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop<int>(context),
+            child: Text(l10n.cancel),
+          ),
+        ],
+      ),
+    );
+  }
 }

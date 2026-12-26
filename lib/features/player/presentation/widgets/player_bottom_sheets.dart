@@ -18,6 +18,7 @@ class PlayerBottomSheets {
     required void Function(double) onSpeedSelected,
     double minSpeed = minPlaybackSpeed,
     Future<void>? invalidated,
+    bool autofocusCurrentPreset = false,
   }) async {
     if (!minSpeed.isFinite ||
         !maxSpeed.isFinite ||
@@ -39,6 +40,18 @@ class PlayerBottomSheets {
     var selectedSpeed = (currentSpeed.isFinite ? currentSpeed : 1.0)
         .clamp(minSpeed, sliderMax)
         .toDouble();
+    // Captured once: autofocus follows the speed the dialog opened
+    // with, not whichever preset later becomes selected, so adjusting
+    // with the step buttons never has focus stolen by a chip.
+    final initialPreset = autofocusCurrentPreset
+        ? speeds
+              .where(
+                (speed) =>
+                    speed.toStringAsFixed(2) ==
+                    selectedSpeed.toStringAsFixed(2),
+              )
+              .firstOrNull
+        : null;
 
     bool trackingRoute = false;
     await showPlayerDialog<void>(
@@ -175,7 +188,10 @@ class PlayerBottomSheets {
                                 .closeButtonTooltip,
                             icon: const Icon(Icons.close),
                             color: HotstarPlayerStyle.secondaryText,
-                            autofocus: true,
+                            // With a current preset to land on (TV), the
+                            // remote starts there, not on Close; a custom
+                            // speed with no matching preset keeps Close.
+                            autofocus: initialPreset == null,
                           ),
                         ],
                       ),
@@ -266,6 +282,7 @@ class PlayerBottomSheets {
                                     speed: speed,
                                     isSelected: isSelected,
                                     isCompact: isCompact,
+                                    autofocus: speed == initialPreset,
                                     onTap: () => setSpeed(speed),
                                   );
                                 }).toList(),
@@ -346,12 +363,14 @@ class _SpeedPresetChip extends StatefulWidget {
   final double speed;
   final bool isSelected;
   final bool isCompact;
+  final bool autofocus;
   final VoidCallback onTap;
 
   const _SpeedPresetChip({
     required this.speed,
     required this.isSelected,
     required this.isCompact,
+    this.autofocus = false,
     required this.onTap,
   });
 
@@ -372,6 +391,7 @@ class _SpeedPresetChipState extends State<_SpeedPresetChip> {
       selected: widget.isSelected,
       inMutuallyExclusiveGroup: true,
       child: InkWell(
+        autofocus: widget.autofocus,
         onFocusChange: (v) => setState(() => _isFocused = v),
         onHover: (v) => setState(() => _isHovered = v),
         onTap: widget.onTap,

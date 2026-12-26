@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:animewitcher/core/navigation/app_layout_style.dart';
 import 'package:animewitcher/core/navigation/home_tab_reselection.dart';
 import 'package:animewitcher/core/navigation/taskbar_destination.dart';
+import 'package:animewitcher/core/providers/device_info_provider.dart';
 import 'package:animewitcher/core/storage/storage_service.dart';
 import 'package:animewitcher/features/news/presentation/open_news.dart';
 import 'package:animewitcher/features/onboarding/first_run_setup_screen.dart';
@@ -33,12 +35,18 @@ bool shellBackLeavesApp({
 
 // Keep navigation independent of unrelated settings such as download limits.
 final _shellNavigationProvider = Provider((ref) {
-  final (:defaultHomeScreen, :taskbarOrder, :hiddenTaskbarItems) = ref.watch(
+  final (
+    :defaultHomeScreen,
+    :taskbarOrder,
+    :hiddenTaskbarItems,
+    :navBarButtonKeyId,
+  ) = ref.watch(
     generalSettingsProvider.select(
       (settings) => (
         defaultHomeScreen: settings.defaultHomeScreen,
         taskbarOrder: settings.taskbarOrder,
         hiddenTaskbarItems: settings.hiddenTaskbarItems,
+        navBarButtonKeyId: settings.effectiveNavBarButtonKeyId,
       ),
     ),
   );
@@ -47,6 +55,7 @@ final _shellNavigationProvider = Provider((ref) {
         taskbarDestinationForRoute(defaultHomeScreen)?.branchIndex ??
         TaskbarDestination.home.branchIndex,
     destinations: visibleTaskbarDestinations(taskbarOrder, hiddenTaskbarItems),
+    navBarButtonKeyId: navBarButtonKeyId,
   );
 });
 
@@ -219,15 +228,25 @@ class _SideRailScaffold extends StatelessWidget {
 // Keep the dock and side menu stable while the active branch receives IME
 // and adjusted safe-area metrics. Only this viewport depends on full MediaQuery.
 class _DockScaffold extends StatelessWidget {
-  const _DockScaffold({required this.navigationBar, required this.child});
+  const _DockScaffold({
+    required this.navigationBar,
+    required this.child,
+    this.isTv = false,
+  });
 
   final Widget navigationBar;
   final Widget child;
+  final bool isTv;
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = CustomBottomNavBar.bottomInsetFor(context);
-    final navBarTotalHeight = CustomBottomNavBar.height + bottomInset;
+    // A TV has no gesture bar to clear, but its edges can overscan:
+    // keep the dock a little further in than on a phone.
+    final bottomInset = isTv
+        ? 24.0
+        : CustomBottomNavBar.bottomInsetFor(context);
+    final navBarTotalHeight =
+        CustomBottomNavBar.heightFor(isTv: isTv) + bottomInset;
     final mq = MediaQuery.of(context);
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -244,7 +263,11 @@ class _DockScaffold extends StatelessWidget {
         child: child,
       ),
       bottomNavigationBar: Padding(
-        padding: EdgeInsets.only(left: 24, right: 24, bottom: bottomInset),
+        padding: EdgeInsets.only(
+          left: isTv ? 48 : 24,
+          right: isTv ? 48 : 24,
+          bottom: bottomInset,
+        ),
         child: navigationBar,
       ),
     );
@@ -272,10 +295,163 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
   int? _previousBranchIndex;
   late Widget _navigation;
 
+  // --- TV dock focus -------------------------------------------------------
+  // The shell owns the dock's focus nodes so the remappable navigation-bar
+  // button (Menu by default) can land focus on the selected tab from
+  // anywhere in the shell, and Back/Up can hand it back to the content
+  // node that held it before. All of this is inert off TV.
+  bool _isTv = false;
+  final _dockTabFocusNodes = <int, FocusNode>{};
+  final _dockNewsFocusNode = FocusNode(debugLabel: 'dock news');
+  final _dockMenuFocusNode = FocusNode(debugLabel: 'dock menu');
+  FocusNode? _contentFocusBeforeDock;
+
+  /// True while the dock holds focus with somewhere to return to. The
+  /// side-menu shell's PopScope reads it (via a rebuild) so a Back press
+  /// returns focus to the content instead of leaving the tab/app.
+  final _dockReturnAvailable = ValueNotifier<bool>(false);
+
+  FocusNode _dockNodeFor(int branchIndex) => _dockTabFocusNodes.putIfAbsent(
+    branchIndex,
+    () => FocusNode(debugLabel: 'dock tab $branchIndex'),
+  );
+
+  bool _isDockNode(FocusNode? node) =>
+      node != null &&
+      (node == _dockNewsFocusNode ||
+          node == _dockMenuFocusNode ||
+          _dockTabFocusNodes.values.contains(node));
+
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addListener(_trackContentFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) => _askForLayoutOnce());
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_trackContentFocus);
+    for (final node in _dockTabFocusNodes.values) {
+      node.dispose();
+    }
+    _dockNewsFocusNode.dispose();
+    _dockMenuFocusNode.dispose();
+    _dockReturnAvailable.dispose();
+    super.dispose();
+  }
+
+  /// Remembers the last content node to hold focus, so leaving the dock
+  /// returns there. Focus in a pushed route (player, details, a dialog)
+  /// is not the shell's to restore and never overwrites the memory.
+  void _trackContentFocus() {
+    if (!_isTv) return;
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary != null &&
+        !_isDockNode(primary) &&
+        primary is! FocusScopeNode &&
+        primary.context != null &&
+        primary.context!.mounted &&
+        primary.context!.findAncestorWidgetOfExactType<_BranchPages>() !=
+            null &&
+        ModalRoute.isCurrentOf(primary.context!) != false) {
+      _contentFocusBeforeDock = primary;
+    }
+    _setDockReturnAvailable(
+      _isDockNode(primary) && _restorableContentFocus() != null,
+    );
+  }
+
+  void _setDockReturnAvailable(bool value) {
+    if (_dockReturnAvailable.value == value) return;
+    // Focus can move while the tree is building (autofocus); the
+    // PopScope gate only needs the value by the next frame.
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _setDockReturnAvailable(value);
+      });
+      return;
+    }
+    _dockReturnAvailable.value = value;
+  }
+
+  /// The remembered content node, if it can still take focus: mounted, on
+  /// the visible branch (hidden branches have tickers off), and not under
+  /// a pushed route.
+  FocusNode? _restorableContentFocus() {
+    final node = _contentFocusBeforeDock;
+    final nodeContext = node?.context;
+    if (node == null ||
+        nodeContext == null ||
+        !nodeContext.mounted ||
+        !node.canRequestFocus ||
+        _isDockNode(node)) {
+      return null;
+    }
+    if (ModalRoute.isCurrentOf(nodeContext) == false) return null;
+    final ticker = nodeContext.getInheritedWidgetOfExactType<TickerMode>();
+    if (ticker != null && !ticker.enabled) return null;
+    return node;
+  }
+
+  bool _restoreContentFocus() {
+    final node = _restorableContentFocus();
+    if (node == null) return false;
+    node.requestFocus();
+    return true;
+  }
+
+  /// The navigation-bar button and the way back out of the dock.
+  ///
+  /// Key events bubble up from the focused descendant, so a control that
+  /// already uses the key — an episode card or a downloads row, where
+  /// Menu means download/select — handles it first and this never sees
+  /// it. A pushed route (player, details) or a dialog takes focus out of
+  /// this subtree entirely, and the route check below covers the rest.
+  KeyEventResult _onShellKey(
+    KeyEvent event, {
+    required int navBarButtonKeyId,
+    required int currentIndex,
+    required List<TaskbarDestination> destinations,
+  }) {
+    if (!_isTv || event is! KeyDownEvent) return KeyEventResult.ignored;
+    final primary = FocusManager.instance.primaryFocus;
+
+    if (event.logicalKey.keyId == navBarButtonKeyId) {
+      if (ModalRoute.isCurrentOf(context) == false) {
+        return KeyEventResult.ignored;
+      }
+      // Never steal the key from a text field being edited, or from
+      // inside the open side menu.
+      if (primary?.context?.findAncestorWidgetOfExactType<EditableText>() !=
+              null ||
+          primary?.context?.findAncestorWidgetOfExactType<AppSideMenuPanel>() !=
+              null) {
+        return KeyEventResult.ignored;
+      }
+      final targetBranch =
+          destinations.any(
+            (destination) => destination.branchIndex == currentIndex,
+          )
+          ? currentIndex
+          : destinations.first.branchIndex;
+      final target = _dockNodeFor(targetBranch);
+      // The dock is focus-excluded while the side menu is open.
+      if (!target.canRequestFocus) return KeyEventResult.ignored;
+      target.requestFocus();
+      return KeyEventResult.handled;
+    }
+
+    // Up leaves the dock for where the viewer came from; with nowhere
+    // remembered, ordinary directional traversal takes it into the
+    // content above the dock.
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+        _isDockNode(primary) &&
+        _restoreContentFocus()) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   /// The first launch opens the setup screen: layout, seasons bar and
@@ -323,6 +499,10 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     final currentIndex = widget.navigationShell.currentIndex;
     if (_previousBranchIndex != currentIndex) {
       _previousBranchIndex = currentIndex;
+      // The remembered content node belongs to the branch just left;
+      // Back/Up from the dock must not return focus into a hidden tab.
+      _contentFocusBeforeDock = null;
+      _setDockReturnAvailable(false);
       // The two drawer focus gates live inside a full-window LayoutBuilder.
       // Only focus changes in this branch should require a drawer layout.
       _navigation = Focus(
@@ -352,18 +532,27 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
   Widget _buildNavigation(BuildContext context, WidgetRef ref, Widget? _) {
     final currentIndex = widget.navigationShell.currentIndex;
     const branch = Builder(builder: _BranchOutlet.buildBranch);
-    final (:defaultIndex, destinations: taskbarDestinations) = ref.watch(
-      _shellNavigationProvider,
-    );
+    final (
+      :defaultIndex,
+      destinations: taskbarDestinations,
+      :navBarButtonKeyId,
+    ) = ref.watch(_shellNavigationProvider);
     final isAtDefaultHome = currentIndex == defaultIndex;
 
     final isDesktopPlatform = ResponsiveBreakpoints.isDesktopPlatform();
     // Desktops and tablets offer the rail and the top bar; phones have the
     // dock and the side menu together.
     final layoutsAvailable = appLayoutsAvailable(context);
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv ?? false,
+      ),
+    );
+    _isTv = isTv;
     final layout = effectiveAppLayout(
       stored: ref.watch(appLayoutStyleProvider),
       isDesktopPlatform: layoutsAvailable,
+      isTv: isTv,
     );
 
     void onDestination(TaskbarDestination destination) =>
@@ -371,29 +560,36 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
     // Every layout shares the same fixed browse menu, independent of the
     // customizable taskbar order and visibility.
-    Widget withSideMenu(Widget child) => AppSideMenuShell(
-      showPageMenuButtons: layout != AppLayoutStyle.topBar,
-      destinations: const <TaskbarDestination>[],
-      entriesBuilder: (context, ref, menuVisible) => phoneFixedSideMenuEntries(
-        context,
-        ref,
-        currentBranchIndex: currentIndex,
-        onDestination: onDestination,
-        menuVisible: menuVisible,
-      ),
-      currentBranchIndex: currentIndex,
-      onDestination: onDestination,
-      onAccount: () => openAccountScreen(context),
-      canOpen: _tabAtItsFirstPage,
-      canPopWhenClosed: shellBackLeavesApp(
-        isAtDefaultHome: isAtDefaultHome,
-        isDesktopPlatform: isDesktopPlatform,
-      ),
-      onBackWhenClosed: () {
-        if (!isAtDefaultHome) widget.navigationShell.goBranch(defaultIndex);
-      },
-      child: child,
-    );
+    Widget withSideMenu(Widget child, {bool dockReturn = false}) =>
+        AppSideMenuShell(
+          isTv: isTv,
+          showPageMenuButtons: layout != AppLayoutStyle.topBar,
+          destinations: const <TaskbarDestination>[],
+          entriesBuilder: (context, ref, menuVisible) => phoneFixedSideMenuEntries(
+            context,
+            ref,
+            currentBranchIndex: currentIndex,
+            onDestination: onDestination,
+            menuVisible: menuVisible,
+          ),
+          currentBranchIndex: currentIndex,
+          onDestination: onDestination,
+          onAccount: () => openAccountScreen(context),
+          canOpen: _tabAtItsFirstPage,
+          // While the TV dock holds focus with content to return to, Back
+          // hands focus back instead of leaving the tab (or the app).
+          canPopWhenClosed:
+              !dockReturn &&
+              shellBackLeavesApp(
+                isAtDefaultHome: isAtDefaultHome,
+                isDesktopPlatform: isDesktopPlatform,
+              ),
+          onBackWhenClosed: () {
+            if (_isTv && _restoreContentFocus()) return;
+            if (!isAtDefaultHome) widget.navigationShell.goBranch(defaultIndex);
+          },
+          child: child,
+        );
 
     if (layout == AppLayoutStyle.sideRail) {
       return withSideMenu(
@@ -445,12 +641,38 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
       );
     }
 
-    return withSideMenu(
-      _DockScaffold(
+    // The dock layout also carries the TV navigation-bar button: a Focus
+    // ancestor of content, dock and side menu alike, so the key bubbles
+    // up from wherever focus is (unless a descendant already used it, or
+    // focus is stranded on the drawer scope after the menu closes), and
+    // the PopScope gate above follows dock focus via the notifier. The
+    // dock and branch subtrees pass through the builder untouched.
+    return ValueListenableBuilder<bool>(
+      valueListenable: _dockReturnAvailable,
+      builder: (context, dockReturn, child) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onKeyEvent: (node, event) => _onShellKey(
+          event,
+          navBarButtonKeyId: navBarButtonKeyId,
+          currentIndex: currentIndex,
+          destinations: taskbarDestinations,
+        ),
+        child: withSideMenu(child!, dockReturn: dockReturn),
+      ),
+      child: _DockScaffold(
+        isTv: isTv,
         navigationBar: CustomBottomNavBar(
           currentBranchIndex: currentIndex,
           destinations: taskbarDestinations,
-          showMenu: layoutsAvailable,
+          // On TV the menu is a dock tab of its own, so every side-menu
+          // destination is reachable from the navigation bar.
+          showMenu: layoutsAvailable || isTv,
+          isTv: isTv,
+          focusNodeForBranch: _dockNodeFor,
+          newsFocusNode: _dockNewsFocusNode,
+          menuFocusNode: _dockMenuFocusNode,
           onTap: onDestination,
           onNews: layoutsAvailable ? () => openNewsScreen(context, ref) : null,
         ),

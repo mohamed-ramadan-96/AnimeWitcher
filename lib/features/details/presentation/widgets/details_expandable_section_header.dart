@@ -9,12 +9,14 @@ Widget buildDetailsExpandableSectionHeader({
   required TextStyle? titleStyle,
   required bool expanded,
   required VoidCallback onTap,
+  bool autofocus = false,
 }) {
   return RepaintBoundary(
     child: Material(
       color: Colors.transparent,
       child: InkWell(
         key: toggleKey,
+        autofocus: autofocus,
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
         child: Padding(

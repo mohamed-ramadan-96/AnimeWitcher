@@ -12,6 +12,8 @@ import '../../../../core/storage/library_category.dart';
 import '../../../../core/utils/localized_text.dart';
 import '../../../../shared/widgets/app_search_field.dart';
 import '../../../../shared/widgets/app_side_menu.dart';
+import '../../../../shared/widgets/underline_segment_tabs.dart'
+    show FocusContainedTabBarView;
 import '../../../characters/presentation/characters_screen.dart';
 import '../../../more/presentation/recent_watched_screen.dart';
 import '../custom_lists_provider.dart';
@@ -826,8 +828,8 @@ class _LibraryPhoneShelvesState extends ConsumerState<LibraryPhoneShelves> {
                   }
                   return false;
                 },
-                child: TabBarView(
-                  key: const ValueKey<String>('library-list-pager'),
+                child: FocusContainedTabBarView(
+                  viewKey: const ValueKey<String>('library-list-pager'),
                   controller: controller,
                   // TabBarView builds adjacent pages lazily. Do not decode
                   // and sort every stored shelf on each swipe/scroll frame.

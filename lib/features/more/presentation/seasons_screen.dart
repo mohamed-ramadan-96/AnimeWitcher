@@ -174,7 +174,7 @@ class _SeasonsScreenState extends ConsumerState<SeasonsScreen>
               children: [
                 _SeasonTabs(controller: _tabController),
                 Expanded(
-                  child: TabBarView(
+                  child: FocusContainedTabBarView(
                     controller: _tabController,
                     children: [
                       for (var index = 0; index < 4; index++)

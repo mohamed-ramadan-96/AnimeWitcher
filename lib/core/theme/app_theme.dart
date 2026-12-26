@@ -128,6 +128,31 @@ class AppTheme {
   static BorderSide _hairline(ColorScheme scheme) =>
       BorderSide(color: scheme.onSurfaceVariant.withValues(alpha: 0.12));
 
+  /// Focus ring for D-pad/keyboard navigation: an accent border that only
+  /// exists in the focused state, so unfocused buttons keep their default
+  /// (borderless) look exactly.
+  static WidgetStateProperty<BorderSide?> _focusedButtonSide(Color accent) =>
+      WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused)
+            ? BorderSide(color: accent, width: 2)
+            : null,
+      );
+
+  /// Same ring for outlined buttons, whose unfocused border must stay
+  /// Material's default outline instead of disappearing.
+  static WidgetStateProperty<BorderSide?> _outlinedButtonSide(
+    ColorScheme scheme, {
+    Color? focusedColor,
+  }) => WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.focused)) {
+      return BorderSide(color: focusedColor ?? scheme.primary, width: 2);
+    }
+    if (states.contains(WidgetState.disabled)) {
+      return BorderSide(color: scheme.onSurface.withValues(alpha: 0.12));
+    }
+    return BorderSide(color: scheme.outlineVariant);
+  });
+
   /// Menus, sheets and dialogs share one shape so they look like the same
   /// object appearing in different places.
   static const double _surfaceRadius = 16;
@@ -372,11 +397,24 @@ class AppTheme {
         backgroundColor: p.accent,
         foregroundColor: p.onAccent,
       ),
+      // Focus rings in this palette's accent, not the base theme's gold.
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ButtonStyle(side: _focusedButtonSide(p.accent)),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(side: _focusedButtonSide(p.accent)),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: ButtonStyle(side: _outlinedButtonSide(scheme)),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(side: _focusedButtonSide(p.accent)),
+      ),
       cardTheme: base.cardTheme.copyWith(color: p.surface),
       splashColor: p.accent.withValues(alpha: 0.10),
       hoverColor: p.accent.withValues(alpha: 0.06),
       highlightColor: p.accent.withValues(alpha: 0.05),
-      focusColor: p.accent.withValues(alpha: 0.12),
+      focusColor: p.accent.withValues(alpha: 0.22),
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: p.accent,
         selectionColor: p.accent.withValues(alpha: 0.30),
@@ -646,11 +684,29 @@ class AppTheme {
         foregroundColor: colorScheme.onPrimary,
       ),
 
+      // D-pad/keyboard focus ring on buttons; unfocused appearance is
+      // unchanged (see _focusedButtonSide/_outlinedButtonSide).
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ButtonStyle(side: _focusedButtonSide(colorScheme.primary)),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(side: _focusedButtonSide(colorScheme.primary)),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: ButtonStyle(side: _outlinedButtonSide(colorScheme)),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(side: _focusedButtonSide(colorScheme.primary)),
+      ),
+
       // Ripple / Splash / Highlights — pointer feedback matters far more on
       // desktop, where hover is the primary affordance for "this is tappable".
+      // focusColor is the focused overlay for InkWell-based targets (cards,
+      // pills, chips); kept strong enough to read across a TV screen.
       splashColor: colorScheme.primary.withValues(alpha: 0.1),
       hoverColor: colorScheme.primary.withValues(alpha: 0.06),
       highlightColor: colorScheme.primary.withValues(alpha: 0.05),
+      focusColor: colorScheme.primary.withValues(alpha: 0.22),
 
       // Selection Text Theme — keeps the caret/selection gold instead of the
       // default blue that Material picks for dark schemes.
@@ -706,11 +762,29 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: colorScheme.onPrimaryFixedVariant,
+        ).copyWith(
+          side: _outlinedButtonSide(
+            colorScheme,
+            focusedColor: colorScheme.onPrimaryFixedVariant,
+          ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: colorScheme.onPrimaryFixedVariant,
+        ).copyWith(
+          side: _focusedButtonSide(colorScheme.onPrimaryFixedVariant),
+        ),
+      ),
+      // D-pad/keyboard focus ring; unfocused appearance is unchanged.
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ButtonStyle(
+          side: _focusedButtonSide(colorScheme.onPrimaryFixedVariant),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          side: _focusedButtonSide(colorScheme.onPrimaryFixedVariant),
         ),
       ),
 
@@ -891,10 +965,12 @@ class AppTheme {
       // SnackBar Theme
       snackBarTheme: snackBarThemeFor(colorScheme),
 
-      // Ripple / Splash / Highlights
+      // Ripple / Splash / Highlights. focusColor is the focused overlay for
+      // InkWell-based targets (cards, pills, chips).
       splashColor: colorScheme.primary.withValues(alpha: 0.1),
       hoverColor: colorScheme.primary.withValues(alpha: 0.04),
       highlightColor: colorScheme.primary.withValues(alpha: 0.05),
+      focusColor: colorScheme.primary.withValues(alpha: 0.22),
 
       // Selection Text Theme
       textSelectionTheme: TextSelectionThemeData(

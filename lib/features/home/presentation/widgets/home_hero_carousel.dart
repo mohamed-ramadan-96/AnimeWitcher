@@ -425,7 +425,7 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
             // we skip autofocus so the focus ring doesn't appear on app launch
             // (Flutter defaults to 'traditional' highlight mode until a mouse
             // event arrives, which would show the ring immediately).
-            autofocus: false,
+            autofocus: isTv,
             mouseCursor: SystemMouseCursors.click,
             // Arrow keys are wired as explicit Shortcuts/Actions at this level so
             // they fire when _carouselFocusNode has focus. Using a nested

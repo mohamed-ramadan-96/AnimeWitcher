@@ -50,6 +50,9 @@ import '../../../../l10n/generated/app_localizations.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/utils/file_size_formatter.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
+import '../../../../shared/widgets/tv_entry_focus.dart';
+import '../../../../core/providers/device_info_provider.dart';
+import '../../../../core/utils/responsive_breakpoints.dart';
 import '../../../../shared/widgets/underline_segment_tabs.dart';
 
 Future<String?> _resolveLocalPlaybackUrl(
@@ -287,7 +290,11 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
       // earlier file lookup finishes. That lookup must not open the player.
       _archivePlaybackVisit++;
     }
-    if (!_selectionFocus.hasFocus) _selectionFocus.requestFocus();
+    // No requestFocus on the wrapper node: it is invisible and
+    // skipTraversal, so taking primary focus would leave a D-pad user
+    // with no visible focus. The node stays as an ancestor key handler
+    // (Escape), which still receives events bubbling from the focused
+    // row or dock button inside it.
   }
 
   // Verify the exact targets the user reviewed, even if a refresh landed
@@ -958,28 +965,41 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
         ],
       ),
     );
-    return Focus(
-      focusNode: _selectionFocus,
-      skipTraversal: true,
-      includeSemantics: false,
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape &&
-            activePage &&
-            selected.isNotEmpty) {
-          setState(_selection.clear);
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: PopScope<Object?>(
-        canPop: !activePage || selected.isEmpty,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && activePage && selected.isNotEmpty && mounted) {
+    final isTv =
+        ref.watch(
+          deviceProfileProvider.select(
+            (state) => state.asData?.value.isTv == true,
+          ),
+        ) ||
+        context.isTv;
+    // On TV, entering Downloads lands focus on the tab strip (the first
+    // focusable descendant); see TvEntryFocus for why a plain autofocus
+    // would fire while the branch is still hidden.
+    return TvEntryFocus(
+      enabled: isTv,
+      child: Focus(
+        focusNode: _selectionFocus,
+        skipTraversal: true,
+        includeSemantics: false,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape &&
+              activePage &&
+              selected.isNotEmpty) {
             setState(_selection.clear);
+            return KeyEventResult.handled;
           }
+          return KeyEventResult.ignored;
         },
-        child: portal,
+        child: PopScope<Object?>(
+          canPop: !activePage || selected.isEmpty,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && activePage && selected.isNotEmpty && mounted) {
+              setState(_selection.clear);
+            }
+          },
+          child: portal,
+        ),
       ),
     );
   }
@@ -1743,6 +1763,13 @@ class _GroupedDownloadTileState extends ConsumerState<_GroupedDownloadTile> {
     );
     final isManga = firstItem.mediaKind == DownloadMediaKind.mangaChapter;
     final english = appUsesEnglish(context);
+    final isTv =
+        ref.watch(
+          deviceProfileProvider.select(
+            (state) => state.asData?.value.isTv == true,
+          ),
+        ) ||
+        context.isTv;
 
     final title = Text(
       catalogDisplayTitle(context, firstItem.item),
@@ -1794,6 +1821,35 @@ class _GroupedDownloadTileState extends ConsumerState<_GroupedDownloadTile> {
             ),
           ),
         const SizedBox(width: LayoutConstants.spacingSm),
+        // A remote has no long-press on the group header and no
+        // ContextMenu key, so on TV selection entry is an explicit
+        // focusable button. Once selecting, the neighbouring button
+        // already toggles the group, so this one steps aside.
+        if (isTv && !selecting)
+          IconButton(
+            tooltip: appText(
+              context,
+              english: 'Select group',
+              arabic: 'تحديد المجموعة',
+            ),
+            icon: const Icon(Icons.check_circle_outline_rounded),
+            onPressed: () {
+              widget.onToggleGroupSelection(items);
+              // This button unmounts once selecting; hand focus to the
+              // neighbouring group-toggle button instead of dropping it.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _deleteButtonFocus.canRequestFocus) {
+                  _deleteButtonFocus.requestFocus();
+                }
+              });
+            },
+            color: theme.colorScheme.primary,
+            visualDensity: VisualDensity.standard,
+            constraints: const BoxConstraints(
+              minWidth: kMinInteractiveDimension,
+              minHeight: kMinInteractiveDimension,
+            ),
+          ),
         ValueListenableBuilder<bool>(
           valueListenable: _deleteGuard,
           builder: (_, busy, _) => IconButton(
@@ -2070,6 +2126,86 @@ class _GroupedDownloadTileState extends ConsumerState<_GroupedDownloadTile> {
   }
 }
 
+/// Long-OK selection for a download row on TV, mirroring the episode
+/// card's key-repeat long-press: OK down starts tracking, the first
+/// KeyRepeatEvent (the platform long-press) toggles selection, and a
+/// short release fires the row's normal tap. Touch long-press and the
+/// ContextMenu shortcut stay as they were; this only intercepts keys
+/// while the row itself (not a nested action button) holds primary
+/// focus, and only when [enabled] (TV).
+class _LongOkSelect extends StatefulWidget {
+  const _LongOkSelect({
+    required this.enabled,
+    required this.rowFocus,
+    required this.onTap,
+    required this.onLongPress,
+    required this.child,
+  });
+
+  final bool enabled;
+  final FocusNode rowFocus;
+  final VoidCallback? onTap;
+  final VoidCallback onLongPress;
+  final Widget child;
+
+  @override
+  State<_LongOkSelect> createState() => _LongOkSelectState();
+}
+
+class _LongOkSelectState extends State<_LongOkSelect> {
+  bool _selectKeyDown = false;
+  bool _longPressTriggered = false;
+
+  void _reset() {
+    _selectKeyDown = false;
+    _longPressTriggered = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onFocusChange: (hasFocus) {
+        if (!hasFocus) _reset();
+      },
+      onKeyEvent: (_, event) {
+        if (!widget.rowFocus.hasPrimaryFocus) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey != LogicalKeyboardKey.select &&
+            event.logicalKey != LogicalKeyboardKey.enter &&
+            event.logicalKey != LogicalKeyboardKey.space) {
+          return KeyEventResult.ignored;
+        }
+        if (event is KeyDownEvent) {
+          _selectKeyDown = true;
+          _longPressTriggered = false;
+          return KeyEventResult.handled;
+        }
+        if (event is KeyRepeatEvent) {
+          if (_selectKeyDown && !_longPressTriggered) {
+            _longPressTriggered = true;
+            widget.onLongPress();
+          }
+          return KeyEventResult.handled;
+        }
+        if (event is KeyUpEvent) {
+          if (_selectKeyDown && !_longPressTriggered) {
+            widget.onTap?.call();
+          }
+          _reset();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: widget.child,
+    );
+  }
+}
+
 class _ArchiveDownloadRow extends ConsumerStatefulWidget {
   const _ArchiveDownloadRow({
     super.key,
@@ -2252,6 +2388,27 @@ class _ArchiveDownloadRow extends ConsumerStatefulWidget {
 
     void open() => _open(context, ref);
     void remove() => unawaited(_remove(context, ref));
+    final isTv =
+        ref.watch(
+          deviceProfileProvider.select(
+            (state) => state.asData?.value.isTv == true,
+          ),
+        ) ||
+        context.isTv;
+    // A short OK must do exactly what the card's own InkWell tap does,
+    // card-flight included; only the long press is new (selection).
+    final chapter = item.chapter;
+    final VoidCallback? tapAction = selecting
+        ? open
+        : item.mediaKind == DownloadMediaKind.mangaChapter
+        ? chapter == null
+              ? null
+              : () => CardFlight.run(
+                  context,
+                  open,
+                  identity: (chapter.mangaId, chapter.id),
+                )
+        : () => CardFlight.run(context, open, identity: item.id);
     final row = Column(
       children: [
         if (isFirst) Divider(height: 1, color: divider),
@@ -2261,39 +2418,45 @@ class _ArchiveDownloadRow extends ConsumerStatefulWidget {
             horizontal: LayoutConstants.spacingMd,
             vertical: LayoutConstants.spacingSm,
           ),
-          child: CallbackShortcuts(
-            bindings: {
-              const SingleActivator(LogicalKeyboardKey.contextMenu):
-                  toggleFromKeyboard,
-              const SingleActivator(LogicalKeyboardKey.f10, shift: true):
-                  toggleFromKeyboard,
-            },
-            child: Semantics(
-              selected: selecting ? selected : null,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onLongPress: toggle,
-                child: item.mediaKind == DownloadMediaKind.mangaChapter
-                    ? CompletedDownloadChapterCard(
-                        key: ValueKey(item.id),
-                        item: item,
-                        focusNode: rowFocus,
-                        selecting: selecting,
-                        selected: selected,
-                        onOpen: open,
-                        onDelete: remove,
-                        deletePending: deleteGuard.singleRemovalPending,
-                      )
-                    : CompletedDownloadEpisodeCard(
-                        key: ValueKey(item.id),
-                        item: item,
-                        focusNode: rowFocus,
-                        selecting: selecting,
-                        selected: selected,
-                        onPlay: open,
-                        onDelete: remove,
-                        deletePending: deleteGuard.singleRemovalPending,
-                      ),
+          child: _LongOkSelect(
+            enabled: isTv,
+            rowFocus: rowFocus,
+            onTap: tapAction,
+            onLongPress: toggleFromKeyboard,
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.contextMenu):
+                    toggleFromKeyboard,
+                const SingleActivator(LogicalKeyboardKey.f10, shift: true):
+                    toggleFromKeyboard,
+              },
+              child: Semantics(
+                selected: selecting ? selected : null,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPress: toggle,
+                  child: item.mediaKind == DownloadMediaKind.mangaChapter
+                      ? CompletedDownloadChapterCard(
+                          key: ValueKey(item.id),
+                          item: item,
+                          focusNode: rowFocus,
+                          selecting: selecting,
+                          selected: selected,
+                          onOpen: open,
+                          onDelete: remove,
+                          deletePending: deleteGuard.singleRemovalPending,
+                        )
+                      : CompletedDownloadEpisodeCard(
+                          key: ValueKey(item.id),
+                          item: item,
+                          focusNode: rowFocus,
+                          selecting: selecting,
+                          selected: selected,
+                          onPlay: open,
+                          onDelete: remove,
+                          deletePending: deleteGuard.singleRemovalPending,
+                        ),
+                ),
               ),
             ),
           ),
@@ -2787,23 +2950,37 @@ class _DownloadItemTileState extends ConsumerState<_DownloadItemTile> {
       ],
     );
 
-    final tile = CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.contextMenu):
-            _toggleSelectionFromKeyboard,
-        const SingleActivator(LogicalKeyboardKey.f10, shift: true):
-            _toggleSelectionFromKeyboard,
-      },
-      child: InkWell(
-        focusNode: _rowFocus,
-        onLongPress: widget.onToggleSelection,
-        onTap: widget.selecting
-            ? widget.onToggleSelection
-            : isDone
-            ? openVideo
-            : null,
-        borderRadius: BorderRadius.circular(LayoutConstants.radiusLg),
-        child: content,
+    final isTv =
+        ref.watch(
+          deviceProfileProvider.select(
+            (state) => state.asData?.value.isTv == true,
+          ),
+        ) ||
+        context.isTv;
+    final VoidCallback? tapAction = widget.selecting
+        ? widget.onToggleSelection
+        : isDone
+        ? openVideo
+        : null;
+    final tile = _LongOkSelect(
+      enabled: isTv,
+      rowFocus: _rowFocus,
+      onTap: tapAction,
+      onLongPress: _toggleSelectionFromKeyboard,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.contextMenu):
+              _toggleSelectionFromKeyboard,
+          const SingleActivator(LogicalKeyboardKey.f10, shift: true):
+              _toggleSelectionFromKeyboard,
+        },
+        child: InkWell(
+          focusNode: _rowFocus,
+          onLongPress: widget.onToggleSelection,
+          onTap: tapAction,
+          borderRadius: BorderRadius.circular(LayoutConstants.radiusLg),
+          child: content,
+        ),
       ),
     );
 

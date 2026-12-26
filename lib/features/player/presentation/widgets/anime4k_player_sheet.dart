@@ -138,6 +138,7 @@ class Anime4kPlayerSheet {
                                           )
                                         : '${appText(ctx, english: 'Mode', arabic: 'النمط')} ${value.label}',
                                     selected: currentMode == value,
+                                    autofocus: currentMode == value,
                                     onTap: () =>
                                         finish((mode: value, lines: null)),
                                   ),
@@ -213,11 +214,13 @@ class _ModeRow extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.autofocus = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -234,6 +237,7 @@ class _ModeRow extends StatelessWidget {
           button: true,
           inMutuallyExclusiveGroup: true,
           child: InkWell(
+            autofocus: autofocus,
             onTap: onTap,
             borderRadius: BorderRadius.circular(8),
             child: Container(

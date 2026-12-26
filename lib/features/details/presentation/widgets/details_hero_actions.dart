@@ -242,6 +242,7 @@ Widget buildDetailsHeroPrimaryPill({
   required VoidCallback? onTap,
   required Widget child,
   Key? materialKey,
+  bool autofocus = false,
 }) => CardFlightSource(
   child: Semantics(
     button: true,
@@ -254,6 +255,7 @@ Widget buildDetailsHeroPrimaryPill({
       clipBehavior: Clip.antiAlias,
       child: Builder(
         builder: (context) => InkWell(
+          autofocus: autofocus,
           onTap: onTap == null
               ? null
               : () => CardFlight.run(context, onTap, identity: materialKey),
@@ -279,11 +281,16 @@ class DetailsHeroPlayPill extends ConsumerWidget {
     required this.item,
     required this.details,
     required this.itemUrl,
+    this.autofocus = false,
   });
 
   final MultimediaItem item;
   final MultimediaItem? details;
   final String itemUrl;
+
+  /// TV landing spot. Only takes effect once episodes are loaded and the
+  /// pill is enabled; a disabled pill cannot request focus.
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -308,6 +315,7 @@ class DetailsHeroPlayPill extends ConsumerWidget {
     return buildDetailsHeroPrimaryPill(
       label: label,
       background: colors.primary,
+      autofocus: autofocus,
       onTap: ready
           ? () => ref
                 .read(detailsControllerProvider(itemUrl).notifier)

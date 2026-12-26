@@ -444,7 +444,7 @@ class _CharactersScreenState extends ConsumerState<CharactersScreen>
                     ],
                   ),
                   Expanded(
-                    child: TabBarView(
+                    child: FocusContainedTabBarView(
                       controller: _tabController,
                       children: [_buildCatalogTab(), _buildFavoritesTab()],
                     ),

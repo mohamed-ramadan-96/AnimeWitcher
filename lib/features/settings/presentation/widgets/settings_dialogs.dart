@@ -146,11 +146,16 @@ Future<void> showComponentLicenses(BuildContext context) {
               if (compact)
                 IconButton(
                   tooltip: strings.close,
+                  autofocus: true,
                   onPressed: close,
                   icon: const Icon(Icons.close_rounded),
                 )
               else
-                TextButton(onPressed: close, child: Text(strings.close)),
+                TextButton(
+                  autofocus: true,
+                  onPressed: close,
+                  child: Text(strings.close),
+                ),
             ],
           );
         },
@@ -286,6 +291,7 @@ void showDefaultHomeScreenDialog(
                       for (final option in options) ...[
                         RadioListTile<String>(
                           key: ValueKey(option.route),
+                          autofocus: option.route == selected,
                           title: Text(option.label(l10n)),
                           value: option.route,
                           enabled: pending == null,
@@ -535,6 +541,9 @@ void _showNumericSetting(
               ),
               CustomButton(
                 isPrimary: true,
+                // CustomSlider has no autofocus of its own; Save is the
+                // D-pad landing spot and the slider is one step up.
+                autofocus: true,
                 onPressed: saving ? null : save,
                 child: Text(l10n.save),
               ),
@@ -598,6 +607,11 @@ void _showSettingChoice<T extends Object>(
 }) {
   T? attempt;
   var saving = false;
+  // D-pad landing spot: the current choice, or the first row when the
+  // saved value is not among the options shown.
+  final autofocusId = options.any((option) => option.id == current)
+      ? current
+      : options.firstOrNull?.id;
   showGlassDialog<void>(
     context: context,
     builder: (_) => StatefulBuilder(
@@ -643,8 +657,17 @@ void _showSettingChoice<T extends Object>(
                     MergeSemantics(
                       child: ListTile(
                         enabled: !saving,
+                        autofocus: option.id == autofocusId,
                         contentPadding: EdgeInsets.zero,
-                        leading: Radio<T>(value: option.id, enabled: !saving),
+                        // One D-pad stop per row: the tile's onTap already
+                        // chooses, so the radio itself stays out of
+                        // traversal (touch and semantics are unchanged).
+                        leading: ExcludeFocus(
+                          child: Radio<T>(
+                            value: option.id,
+                            enabled: !saving,
+                          ),
+                        ),
                         title: Text(option.label),
                         subtitle: option.help == null
                             ? null
@@ -886,6 +909,7 @@ void showDownloadNotificationsDialog(BuildContext context, WidgetRef ref) {
                     ),
                   ),
                 SwitchListTile(
+                  autofocus: true,
                   secondary: const Icon(Icons.notifications_active_rounded),
                   title: Text(english ? 'All notifications' : 'كل الإشعارات'),
                   subtitle: Text(
@@ -1097,6 +1121,8 @@ Future<void> showFactoryResetDialog(BuildContext context) async {
             ),
             actions: [
               TextButton(
+                // Destructive: Cancel is the D-pad landing spot.
+                autofocus: true,
                 onPressed: resetting
                     ? null
                     : () => Navigator.pop<void>(context),
@@ -1133,6 +1159,8 @@ Future<void> showClearCacheDialog(BuildContext context) async {
       content: Text(l10n.clearCacheDialogContent),
       actions: [
         TextButton(
+          // Destructive: Cancel is the D-pad landing spot.
+          autofocus: true,
           onPressed: () => Navigator.pop<bool>(context, false),
           child: Text(
             l10n.cancel,
@@ -1308,6 +1336,7 @@ void showPlayerControlsDialog(BuildContext context, WidgetRef ref) {
               children: [
                 for (var i = 0; i < rows.length; i++)
                   SwitchListTile(
+                    autofocus: i == 0,
                     contentPadding: EdgeInsets.zero,
                     secondary: compact ? null : Icon(rows[i].icon),
                     title: Text(rows[i].label),

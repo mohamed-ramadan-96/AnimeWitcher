@@ -101,7 +101,7 @@ class PlayerSettingsPanel extends StatefulWidget {
   }) => showAnime4k || showResize || showSpeed || hasQuality;
 
   @override
-  State<PlayerSettingsPanel> createState() => _PlayerSettingsPanelState();
+  State<PlayerSettingsPanel> createState() => PlayerSettingsPanelState();
 }
 
 // The player panel stays dark in either app theme. Resolve text accents
@@ -279,7 +279,7 @@ class _LanguageSources {
   }
 }
 
-class _PlayerSettingsPanelState extends State<PlayerSettingsPanel> {
+class PlayerSettingsPanelState extends State<PlayerSettingsPanel> {
   late _Tab _tab = _tabs.first;
   late _Sub _sub = widget.recoverSource && widget.qualityLabel != null
       ? _Sub.quality
@@ -414,6 +414,22 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel> {
   }
 
   void _back() => setState(_returnToMain);
+
+  /// Hardware Back from the host: a sub-list returns to the main list
+  /// (the same step Escape takes) instead of the host closing the whole
+  /// panel. Returns false on the main list, where Back closes it.
+  bool handleBack() {
+    if (_sub == _Sub.none) return false;
+    // Mirror the Escape path's focus bookkeeping so focus lands back on
+    // the row that opened the sub-list.
+    _returnFocus ??= switch (_sub) {
+      _Sub.size => _sizeFocus,
+      _Sub.quality => _qualityFocus,
+      _Sub.none => null,
+    };
+    _back();
+    return true;
+  }
 
   void _openSub(_Sub target, FocusNode trigger) {
     final keyboardOwnsTrigger = trigger.hasFocus;
@@ -653,7 +669,7 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel> {
   }
 }
 
-extension on _PlayerSettingsPanelState {
+extension on PlayerSettingsPanelState {
   Widget _speedOptions(Color accent) {
     final speed = widget.speed;
     final selected = speed.isFinite ? (speed * 100).round() / 100 : speed;

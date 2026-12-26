@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import '../../../../core/utils/catalog_text_direction.dart';
 import '../../../../core/utils/localized_text.dart';
 import '../../../../shared/widgets/apple_liquid_glass.dart';
+import '../../../../shared/widgets/dpad_text_field_exit.dart';
 import 'details_hero_actions.dart';
 import 'episode_search_query.dart';
 
@@ -52,7 +53,17 @@ class EpisodeSearchButton extends StatefulWidget {
 
 class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
   final _controller = TextEditingController();
-  final _focusNode = FocusNode();
+  // Up/Down leave the field for whatever is above/below it (the controls or
+  // the first matching episode) instead of sitting on the caret. Escape is
+  // left to the ancestor handler below, which closes the search.
+  late final _focusNode = FocusNode(
+    onKeyEvent: (node, event) => handleDpadTextFieldExit(
+      node,
+      event,
+      directional: true,
+      value: _controller.value,
+    ),
+  );
   final _launcherFocus = FocusNode(debugLabel: 'Catalog search launcher');
   // Do not share the details page's vertical PageStorage scroll offset with
   // the field's short-lived horizontal scroll handle.
@@ -135,66 +146,74 @@ class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
     );
 
     final height = widget.height < 44 ? 44.0 : widget.height;
-    return AppleLiquidGlassSurface(
-      borderRadius: BorderRadius.circular(height / 2),
-      // No blur: this control sits below the artwork, on the page's own flat
-      // background, where a blur costs a per-frame layer and returns a
-      // blurred copy of one colour. The chips over the hero keep theirs.
-      fallbackBlur: false,
-      // Match the adjacent episode-view controls: the light palette's
-      // muted ink needs a light surface, not the hero's dark artwork glass.
-      fallbackColor: colors.brightness == Brightness.light
-          ? colors.surfaceContainerHigh
-          : kDetailsHeroGlassFallback,
-      fallbackBorder: BorderSide(
-        color: _open && _focusNode.hasFocus
-            ? colors.primary
-            : colors.onSurfaceVariant.withValues(alpha: 0.12),
-      ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: height),
-        child: _open
-            ? Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                includeSemantics: false,
-                onKeyEvent: (_, event) {
-                  if (event is KeyDownEvent &&
-                      event.logicalKey == LogicalKeyboardKey.escape) {
-                    _close(restoreLauncherFocus: true);
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                child: _buildField(context, colors, label, height),
-              )
-            : Tooltip(
-                message: label,
-                child: Semantics(
-                  button: true,
-                  label: label,
-                  child: Material(
-                    color: Colors.transparent,
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      focusNode: _launcherFocus,
-                      onTap: () {
-                        setState(() => _open = true);
-                        _focusNode.requestFocus();
-                      },
-                      child: SizedBox.square(
-                        dimension: height,
-                        child: Icon(
-                          Icons.search_rounded,
-                          size: 18,
-                          color: colors.onSurfaceVariant,
+    // Back while typing closes the search first; once focus has moved into
+    // the list, Back leaves the page as usual.
+    return PopScope(
+      canPop: !(_open && _focusNode.hasFocus),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close(restoreLauncherFocus: true);
+      },
+      child: AppleLiquidGlassSurface(
+        borderRadius: BorderRadius.circular(height / 2),
+        // No blur: this control sits below the artwork, on the page's own flat
+        // background, where a blur costs a per-frame layer and returns a
+        // blurred copy of one colour. The chips over the hero keep theirs.
+        fallbackBlur: false,
+        // Match the adjacent episode-view controls: the light palette's
+        // muted ink needs a light surface, not the hero's dark artwork glass.
+        fallbackColor: colors.brightness == Brightness.light
+            ? colors.surfaceContainerHigh
+            : kDetailsHeroGlassFallback,
+        fallbackBorder: BorderSide(
+          color: _open && _focusNode.hasFocus
+              ? colors.primary
+              : colors.onSurfaceVariant.withValues(alpha: 0.12),
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height),
+          child: _open
+              ? Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  includeSemantics: false,
+                  onKeyEvent: (_, event) {
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.escape) {
+                      _close(restoreLauncherFocus: true);
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: _buildField(context, colors, label, height),
+                )
+              : Tooltip(
+                  message: label,
+                  child: Semantics(
+                    button: true,
+                    label: label,
+                    child: Material(
+                      color: Colors.transparent,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        focusNode: _launcherFocus,
+                        onTap: () {
+                          setState(() => _open = true);
+                          _focusNode.requestFocus();
+                        },
+                        child: SizedBox.square(
+                          dimension: height,
+                          child: Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                            color: colors.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
+        ),
       ),
     );
   }
@@ -256,7 +275,15 @@ class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
                   ),
                 ),
                 onChanged: (value) => _query.value = value,
-                onSubmitted: (_) => _focusNode.unfocus(),
+                onSubmitted: (_) {
+                  // A remote's Search lands on the first match below; touch
+                  // keeps the old behaviour of just closing the keyboard.
+                  if (FocusManager.instance.highlightMode !=
+                          FocusHighlightMode.traditional ||
+                      !_focusNode.focusInDirection(TraversalDirection.down)) {
+                    _focusNode.unfocus();
+                  }
+                },
               ),
             ),
           ),

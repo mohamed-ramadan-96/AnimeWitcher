@@ -24,6 +24,17 @@ class CustomBottomNavBar extends StatelessWidget {
   /// Wider docks keep the menu reachable from every tab.
   final bool showMenu;
 
+  /// Android TV: the same floating dock, scaled up for a screen read from
+  /// across the room — wider, taller, labelled tabs, a stronger focus
+  /// ring. The phone dock is untouched.
+  final bool isTv;
+
+  /// Focus nodes the shell owns so a remote key can land focus directly
+  /// on a tab (see AppScaffold). Null leaves each tab to its own node.
+  final FocusNode? Function(int branchIndex)? focusNodeForBranch;
+  final FocusNode? newsFocusNode;
+  final FocusNode? menuFocusNode;
+
   const CustomBottomNavBar({
     super.key,
     required this.currentBranchIndex,
@@ -31,9 +42,16 @@ class CustomBottomNavBar extends StatelessWidget {
     required this.onTap,
     this.onNews,
     this.showMenu = false,
+    this.isTv = false,
+    this.focusNodeForBranch,
+    this.newsFocusNode,
+    this.menuFocusNode,
   });
 
   static const double height = 64;
+  static const double tvHeight = 84;
+
+  static double heightFor({required bool isTv}) => isTv ? tvHeight : height;
 
   /// Off: iOS has the same bar as every other platform, not the native
   /// glass tab bar.
@@ -74,6 +92,7 @@ class CustomBottomNavBar extends StatelessWidget {
         ? 0
         : (isRtl ? count - 1 - selectedIndex : selectedIndex);
 
+    final dockHeight = heightFor(isTv: isTv);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final highlight = AnimatedOpacity(
       duration: reduceMotion
@@ -94,7 +113,7 @@ class CustomBottomNavBar extends StatelessWidget {
             padding: const EdgeInsets.all(6),
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular((height - 12) / 2),
+                borderRadius: BorderRadius.circular((dockHeight - 12) / 2),
                 color: colorScheme.primary.withValues(alpha: 0.15),
               ),
             ),
@@ -110,6 +129,8 @@ class CustomBottomNavBar extends StatelessWidget {
             icon: destination.icon,
             selectedIcon: destination.selectedIcon,
             label: destination.label(localizations),
+            isTv: isTv,
+            focusNode: focusNodeForBranch?.call(destination.branchIndex),
             isSelected: destination.branchIndex == currentBranchIndex,
             onTap: () {
               HapticFeedback.selectionClick();
@@ -123,28 +144,36 @@ class CustomBottomNavBar extends StatelessWidget {
             icon: Icons.newspaper_rounded,
             selectedIcon: Icons.newspaper_rounded,
             label: appText(context, english: 'News', arabic: 'الأخبار'),
+            isTv: isTv,
+            focusNode: newsFocusNode,
             isSelected: false,
             onTap: openNews,
           ),
         ),
       if (showMenu)
-        const Expanded(
-          child: Center(child: AppSideMenuButton(inNavigationBar: true)),
+        Expanded(
+          child: Center(
+            child: AppSideMenuButton(
+              inNavigationBar: true,
+              isTv: isTv,
+              focusNode: menuFocusNode,
+            ),
+          ),
         ),
     ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final fullWidth = constraints.maxWidth.clamp(0.0, 420.0);
+        final fullWidth = constraints.maxWidth.clamp(0.0, isTv ? 1080.0 : 420.0);
         return Align(
           alignment: Alignment.bottomCenter,
           heightFactor: 1,
           child: SizedBox(
             width: fullWidth,
-            height: height,
+            height: dockHeight,
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(height / 2),
+                borderRadius: BorderRadius.circular(dockHeight / 2),
                 // Same hairline the home search bar carries, so the two
                 // floating controls read as one family.
                 border: Border.all(
@@ -160,11 +189,12 @@ class CustomBottomNavBar extends StatelessWidget {
                 ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(height / 2),
+                borderRadius: BorderRadius.circular(dockHeight / 2),
                 child: BackdropFilter(
                   enabled: blurEnabled,
                   filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                   child: _DrawerDock(
+                    height: dockHeight,
                     slide: AppSideMenuScope.maybeOf(context)?.slide,
                     child: ColoredBox(
                       // Keep the original glass fill when enabled; use the
@@ -197,27 +227,42 @@ class CustomBottomNavBar extends StatelessWidget {
 /// Keep the tint and controls in a small retained layer only during a slide.
 /// The rounded clip and live backdrop blur stay outside that layer.
 class _DrawerDock extends SingleChildRenderObjectWidget {
-  const _DrawerDock({required this.slide, required super.child});
+  const _DrawerDock({
+    required this.height,
+    required this.slide,
+    required super.child,
+  });
+  final double height;
   final Animation<double>? slide;
 
   @override
   _RenderDrawerDock createRenderObject(BuildContext context) =>
-      _RenderDrawerDock(slide);
+      _RenderDrawerDock(height, slide);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderDrawerDock renderObject,
-  ) => renderObject.slide = slide;
+  ) {
+    renderObject.height = height;
+    renderObject.slide = slide;
+  }
 }
 
 class _RenderDrawerDock extends RenderConstrainedBox {
-  _RenderDrawerDock(this._slide)
-    : super(
-        additionalConstraints: const BoxConstraints.tightFor(
-          height: CustomBottomNavBar.height,
-        ),
+  _RenderDrawerDock(double height, this._slide)
+    : _height = height,
+      super(
+        additionalConstraints: BoxConstraints.tightFor(height: height),
       );
+
+  double _height;
+
+  set height(double value) {
+    if (value == _height) return;
+    _height = value;
+    additionalConstraints = BoxConstraints.tightFor(height: value);
+  }
 
   Animation<double>? _slide;
   bool _moving = false;
@@ -262,6 +307,8 @@ class _NavTabCell extends StatefulWidget {
   final String label;
   final bool isSelected;
   final VoidCallback onTap;
+  final bool isTv;
+  final FocusNode? focusNode;
 
   const _NavTabCell({
     required this.icon,
@@ -269,6 +316,8 @@ class _NavTabCell extends StatefulWidget {
     required this.label,
     required this.isSelected,
     required this.onTap,
+    this.isTv = false,
+    this.focusNode,
   });
 
   @override
@@ -281,6 +330,17 @@ class _NavTabCellState extends State<_NavTabCell> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isTv = widget.isTv;
+    final foreground = widget.isSelected
+        ? (colorScheme.brightness == Brightness.light
+              ? colorScheme.onPrimaryFixedVariant
+              : colorScheme.primary)
+        : colorScheme.onSurfaceVariant;
+    final icon = Icon(
+      widget.isSelected ? widget.selectedIcon : widget.icon,
+      color: foreground,
+      size: isTv ? 30 : 24,
+    );
 
     return Semantics(
       button: true,
@@ -294,38 +354,58 @@ class _NavTabCellState extends State<_NavTabCell> {
           // a DecoratedBox/Padding only on focus would replace the InkWell
           // just as Flutter moves keyboard focus to it.
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: BorderRadius.circular(isTv ? 34 : 26),
+            // On TV the ring is the only "cursor" there is: thicker, with
+            // a tinted fill, so it reads from across the room.
+            color: isTv && _isFocused
+                ? colorScheme.primary.withValues(alpha: 0.18)
+                : Colors.transparent,
             border: Border.all(
               color: _isFocused ? colorScheme.primary : Colors.transparent,
-              width: 2,
+              width: isTv ? 3 : 2,
             ),
             boxShadow: _isFocused
                 ? [
                     BoxShadow(
                       color: colorScheme.primary.withValues(alpha: .3),
-                      blurRadius: 8,
-                      spreadRadius: 1,
+                      blurRadius: isTv ? 14 : 8,
+                      spreadRadius: isTv ? 2 : 1,
                     ),
                   ]
                 : null,
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: BorderRadius.circular(isTv ? 34 : 26),
+            focusNode: widget.focusNode,
             focusColor: Colors.transparent,
             hoverColor: colorScheme.primary.withValues(alpha: 0.08),
             // Use the actionable InkWell as the one keyboard stop.
             onFocusChange: (focused) => setState(() => _isFocused = focused),
             onTap: widget.onTap,
             child: Center(
-              child: Icon(
-                widget.isSelected ? widget.selectedIcon : widget.icon,
-                color: widget.isSelected
-                    ? (colorScheme.brightness == Brightness.light
-                          ? colorScheme.onPrimaryFixedVariant
-                          : colorScheme.primary)
-                    : colorScheme.onSurfaceVariant,
-                size: 24,
-              ),
+              // TV tabs carry their name under the icon; the phone dock
+              // stays icon-only.
+              child: isTv
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        icon,
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: foreground,
+                            fontSize: 13,
+                            fontWeight: widget.isSelected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    )
+                  : icon,
             ),
           ),
         ),

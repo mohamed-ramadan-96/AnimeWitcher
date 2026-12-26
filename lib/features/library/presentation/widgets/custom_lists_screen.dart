@@ -13,6 +13,7 @@ import '../../../../core/utils/catalog_text_direction.dart';
 import '../../../../core/utils/localized_text.dart';
 import '../../../../shared/widgets/app_page_header.dart';
 import '../../../../shared/widgets/catalog_page.dart';
+import '../../../../shared/widgets/dpad_text_field_exit.dart';
 import '../../../../shared/widgets/multimedia_card.dart';
 import '../../domain/custom_library_list.dart';
 import '../custom_lists_provider.dart';
@@ -855,7 +856,18 @@ class _ListEditor extends ConsumerStatefulWidget {
 class _ListEditorState extends ConsumerState<_ListEditor> {
   final _form = GlobalKey<FormState>();
   final _nameFieldAnchor = GlobalKey();
-  final _nameFocus = FocusNode(debugLabel: 'Custom list name');
+  // Up/Down leave the single-line name field for the cover row / description
+  // instead of sitting on the caret; the multiline description keeps caret
+  // arrows and only lets Escape drop focus.
+  final _nameFocus = FocusNode(
+    debugLabel: 'Custom list name',
+    onKeyEvent: (node, event) => handleDpadTextFieldExit(node, event),
+  );
+  final _descriptionFocus = FocusNode(
+    debugLabel: 'Custom list description',
+    onKeyEvent: (node, event) =>
+        handleDpadTextFieldExit(node, event, multiline: true),
+  );
   late final _name = TextEditingController(text: widget.list?.name);
   late final _description = TextEditingController(
     text: widget.list?.description,
@@ -932,6 +944,7 @@ class _ListEditorState extends ConsumerState<_ListEditor> {
   @override
   void dispose() {
     _nameFocus.dispose();
+    _descriptionFocus.dispose();
     _name.dispose();
     _description.dispose();
     super.dispose();
@@ -1057,6 +1070,7 @@ class _ListEditorState extends ConsumerState<_ListEditor> {
               editor: (decoration, accent) => TextFormField(
                 key: const ValueKey('custom-list-description'),
                 controller: _description,
+                focusNode: _descriptionFocus,
                 enabled: !_saving,
                 maxLength: customListDescriptionLimit,
                 minLines: 2,

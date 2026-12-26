@@ -68,7 +68,7 @@ Widget buildMoreCatalogTabs(
               ],
             ),
             Expanded(
-              child: TabBarView(
+              child: FocusContainedTabBarView(
                 controller: controller,
                 children: tabChildren(),
               ),

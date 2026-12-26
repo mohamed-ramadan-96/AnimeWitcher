@@ -90,6 +90,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   final FocusNode _clearButtonFocusNode = FocusNode();
   final FocusNode _firstSuggestionFocusNode = FocusNode();
   final FocusNode _firstResultFocusNode = FocusNode();
+  // First stops on the way down from the field, so the active-filter chips
+  // and the instant-results tab row are D-pad stops instead of being jumped
+  // over by the field/results intercepts.
+  final FocusNode _firstFilterChipFocusNode = FocusNode();
+  final FocusNode _instantFirstTabFocusNode = FocusNode();
   final _recentHistory = GlobalKey<SearchStartPageState>();
   final _resultsUnderHeader = ValueNotifier(false);
   late final _resultsScrollController = ScrollController(
@@ -142,7 +147,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           _closeResultsPanel();
         }
       },
-      focusResults: _requestFirstResultFocus,
+      // Down with an empty query and nothing below to land on goes to the
+      // sort/filter actions instead of dying on the caret.
+      focusResults: () =>
+          _requestFirstResultFocus() ||
+          (_controller.text.trim().isEmpty && _focusToolbarActions()),
+      focusToolbarActions: _focusToolbarActions,
     );
 
     _clearButtonFocusNode.onKeyEvent = (node, event) {
@@ -159,18 +169,46 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       return KeyEventResult.ignored;
     };
 
-    KeyEventResult moveUpToSearch(FocusNode _, KeyEvent event) {
-      if (event is KeyDownEvent &&
-          event.logicalKey == LogicalKeyboardKey.arrowUp) {
+    // Up from the first result/suggestion retraces the Down path: through
+    // the filter chips / instant tab row when they are on screen, else
+    // straight back to the field.
+    KeyEventResult Function(FocusNode, KeyEvent) moveUp(FocusNode? via) =>
+        (FocusNode _, KeyEvent event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.arrowUp) {
+            if (via == null || !_focusIfMounted(via)) _requestSearchFocus();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        };
+
+    _firstResultFocusNode.onKeyEvent = moveUp(_firstFilterChipFocusNode);
+    _firstSuggestionFocusNode.onKeyEvent = moveUp(_instantFirstTabFocusNode);
+    _instantFirstTabFocusNode.onKeyEvent = moveUp(null);
+    _firstFilterChipFocusNode.onKeyEvent = (_, event) {
+      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
         _requestSearchFocus();
         return KeyEventResult.handled;
       }
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+          _requestFirstResultFocus(skipFilterChips: true)) {
+        return KeyEventResult.handled;
+      }
       return KeyEventResult.ignored;
-    }
-
-    _firstResultFocusNode.onKeyEvent = moveUpToSearch;
-    _firstSuggestionFocusNode.onKeyEvent = moveUpToSearch;
+    };
   }
+
+  bool _focusIfMounted(FocusNode node) {
+    if (node.context == null || !node.canRequestFocus) return false;
+    node.requestFocus();
+    return true;
+  }
+
+  /// The sort/filter actions sit to the field's physical right in both
+  /// toolbar layouts; directional traversal finds the first of them.
+  bool _focusToolbarActions() =>
+      _focusNode.focusInDirection(TraversalDirection.right);
 
   bool get _rtlQuery =>
       searchTextDirection(
@@ -190,7 +228,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _fieldText.value = text;
   }
 
-  bool _requestFirstResultFocus() {
+  bool _requestFirstResultFocus({bool skipFilterChips = false}) {
+    // The instant-results tab row sits above the best match; land there
+    // first so the tabs, See-all and Close are reachable stops.
+    if (_focusIfMounted(_instantFirstTabFocusNode)) return true;
     // Don't swallow arrow input for a hidden or not-yet-mounted row.
     final suggestion = _firstSuggestionFocusNode;
     if (suggestion.context != null && suggestion.canRequestFocus) {
@@ -204,6 +245,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       if (draft.length >= 2 && draft != ref.read(searchQueryProvider).trim()) {
         return false;
       }
+    }
+    // Active-filter chips sit between the toolbar and the results.
+    if (!skipFilterChips && _focusIfMounted(_firstFilterChipFocusNode)) {
+      return true;
     }
     if (_controller.text.trim().isEmpty &&
         (_recentHistory.currentState?.focusFirstChip() ?? false)) {
@@ -249,6 +294,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _clearButtonFocusNode.dispose();
     _firstSuggestionFocusNode.dispose();
     _firstResultFocusNode.dispose();
+    _firstFilterChipFocusNode.dispose();
+    _instantFirstTabFocusNode.dispose();
     super.dispose();
   }
 
@@ -788,6 +835,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   builder: (context, chipRef, _) => _ActiveSearchFilterChips(
                     filters: chipRef.watch(searchProviderFiltersProvider),
                     onRemove: _removeSearchFilter,
+                    firstChipFocusNode: _firstFilterChipFocusNode,
                   ),
                 ),
               ),
@@ -1051,6 +1099,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ? _ActiveSearchFilterChips(
             filters: bodyRef.watch(searchProviderFiltersProvider),
             onRemove: _removeSearchFilter,
+            firstChipFocusNode: _firstFilterChipFocusNode,
           )
         : const SizedBox.shrink();
 
@@ -1670,6 +1719,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       ),
       loading: suggestionState.isLoading,
       firstFocusNode: _firstSuggestionFocusNode,
+      firstTabFocusNode: _instantFirstTabFocusNode,
       onOpen: (item) => item.openCatalogDetails(context),
       onSeeAll: () => _submitSearch(_controller.text),
       onClose: _dismissDraftSuggestions,
@@ -1968,9 +2018,14 @@ class _ActiveSearchFilterChips extends StatelessWidget {
   final ProviderSearchFilters filters;
   final void Function(String group, String value) onRemove;
 
+  /// Focus for the first chip's remove button, the D-pad stop between the
+  /// toolbar and the results.
+  final FocusNode? firstChipFocusNode;
+
   const _ActiveSearchFilterChips({
     required this.filters,
     required this.onRemove,
+    this.firstChipFocusNode,
   });
 
   List<(String, String, String)> _displayItems(BuildContext context) {
@@ -2031,7 +2086,7 @@ class _ActiveSearchFilterChips extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final (group, value, label) in items)
+              for (final (index, (group, value, label)) in items.indexed)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 8),
                   child: DecoratedBox(
@@ -2065,6 +2120,7 @@ class _ActiveSearchFilterChips extends StatelessWidget {
                             ),
                           ),
                           IconButton(
+                            focusNode: index == 0 ? firstChipFocusNode : null,
                             visualDensity: VisualDensity.standard,
                             constraints: const BoxConstraints(
                               minWidth: 44,

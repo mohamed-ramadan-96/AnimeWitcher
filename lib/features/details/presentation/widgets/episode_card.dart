@@ -9,6 +9,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:animewitcher/core/domain/entity/multimedia_item.dart';
 import 'package:animewitcher/core/account/account_providers.dart';
+import 'package:animewitcher/core/providers/device_info_provider.dart';
 import 'package:animewitcher/core/extensions/providers/witanime_provider.dart';
 import 'package:animewitcher/core/storage/history_repository.dart';
 import 'package:animewitcher/core/storage/episode_watch_repository.dart';
@@ -445,6 +446,14 @@ class EpisodeCard extends HookConsumerWidget {
         : (selection!.active, selection!.selected);
 
     final isFocused = useState(false);
+    // A TV reports a desktop-width logical size, so width alone cannot tell
+    // a remote-driven screen from a mouse-driven one; the leanback profile
+    // can. It decides whether the small actions join D-pad traversal.
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv ?? false,
+      ),
+    );
     final downloadFocusNode = useFocusNode(debugLabel: 'ep_download');
     final bodyFocusNode = useFocusNode(debugLabel: 'ep_body');
     final theme = Theme.of(context);
@@ -498,8 +507,9 @@ class EpisodeCard extends HookConsumerWidget {
     final longPressTriggered = useRef(false);
 
     final card = Focus(
-      // Passive observer — let the inner InkWell be the real focus target so
-      // OK plays and Right can traverse into the download icon (a descendant).
+      // Passive observer — the body Focus below is the card's one focus
+      // target (its onKeyEvent owns OK/long-press), and traversal can move
+      // from it into the small actions, which are its descendants.
       canRequestFocus: false,
       skipTraversal: true,
       onFocusChange: (f) {
@@ -564,6 +574,9 @@ class EpisodeCard extends HookConsumerWidget {
           return KeyEventResult.ignored;
         },
         child: InkWell(
+          // The body Focus above is the single D-pad stop for the card;
+          // the inkwell only handles touch and the semantic tap action.
+          canRequestFocus: false,
           onTap: handleEpisodeTap,
           onLongPress: updateSelection,
           borderRadius: BorderRadius.circular(12),
@@ -666,10 +679,10 @@ class EpisodeCard extends HookConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: LayoutConstants.spacingXs),
-                    // Download icon — uses an explicit FocusNode so the parent
-                    // onKeyEvent can force focus here from the body. Left from
-                    // the icon returns focus to the body via this widget's own
-                    // onKeyEvent.
+                    // Small actions (download, and on TV comments/report).
+                    // The arrow back toward the body (Left in LTR, Right
+                    // in RTL) returns focus to it via the action
+                    // wrapper's onKeyEvent.
                     if (isSelectionMode)
                       SizedBox(
                         height: vertical
@@ -692,9 +705,11 @@ class EpisodeCard extends HookConsumerWidget {
                       _buildActionButtons(
                         context,
                         ref,
-                        download.button,
-                        downloadFocusNode,
-                        bodyFocusNode,
+                        download: download.button,
+                        onDownloadPressed: download.onPressed,
+                        downloadFocusNode: downloadFocusNode,
+                        bodyFocusNode: bodyFocusNode,
+                        isTv: isTv,
                       ),
                   ],
                 ).withEpisodeTrackWidth(maxContentWidth),
@@ -732,21 +747,48 @@ class EpisodeCard extends HookConsumerWidget {
 
   Widget _buildActionButtons(
     BuildContext context,
-    WidgetRef ref,
-    Widget download,
-    FocusNode focusNode,
-    FocusNode bodyFocusNode,
-  ) {
-    final downloadAction = context.isDesktop
+    WidgetRef ref, {
+    required Widget download,
+    required VoidCallback onDownloadPressed,
+    required FocusNode downloadFocusNode,
+    required FocusNode bodyFocusNode,
+    required bool isTv,
+  }) {
+    // A TV's logical width reads as desktop, but it has no pointer: the
+    // small actions must join D-pad traversal there instead of being
+    // excluded like a mouse-driven desktop's. They are always drawn (no
+    // hover gate), so a focused action is a visible one. Phone behavior is
+    // unchanged: download focusable, comments/report touch-only.
+    final downloadAction = context.isDesktop && !isTv
         ? ExcludeFocus(child: download)
         : _FocusableActionWrapper(
-            focusNode: focusNode,
+            focusNode: downloadFocusNode,
             bodyFocusNode: bodyFocusNode,
+            onActivate: onDownloadPressed,
             child: download,
           );
     final openComments = episodeCommentsAction(context, parentItem, episode);
     final showWitanimeReport = parentItem.provider == WitanimeProvider.id;
     if (openComments == null && !showWitanimeReport) return downloadAction;
+
+    void openReport() => unawaited(
+      showWitanimeReportDialog(
+        context,
+        ref,
+        title: episodeActionTitle(parentItem, episode),
+        targetUrl: episode.url,
+      ),
+    );
+
+    // On TV the wrapper gives the chip the same unmistakable focus ring as
+    // the download icon; elsewhere the chip stays out of traversal.
+    Widget secondaryAction(VoidCallback onPressed, Widget chip) => isTv
+        ? _FocusableActionWrapper(
+            bodyFocusNode: bodyFocusNode,
+            onActivate: onPressed,
+            child: chip,
+          )
+        : ExcludeFocus(child: chip);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -754,8 +796,9 @@ class EpisodeCard extends HookConsumerWidget {
         downloadAction,
         if (openComments != null) ...[
           const SizedBox(height: _actionSpacing),
-          ExcludeFocus(
-            child: EpisodeActionChip(
+          secondaryAction(
+            openComments,
+            EpisodeActionChip(
               tooltip: appText(
                 context,
                 english: 'Episode comments',
@@ -768,22 +811,16 @@ class EpisodeCard extends HookConsumerWidget {
         ],
         if (showWitanimeReport) ...[
           const SizedBox(height: _actionSpacing),
-          ExcludeFocus(
-            child: EpisodeActionChip(
+          secondaryAction(
+            openReport,
+            EpisodeActionChip(
               tooltip: appText(
                 context,
                 english: 'Report an issue',
                 arabic: 'الإبلاغ عن مشكلة',
               ),
               icon: Icons.flag_outlined,
-              onPressed: () => unawaited(
-                showWitanimeReportDialog(
-                  context,
-                  ref,
-                  title: episodeActionTitle(parentItem, episode),
-                  targetUrl: episode.url,
-                ),
-              ),
+              onPressed: openReport,
             ),
           ),
         ],
@@ -904,16 +941,31 @@ class EpisodeCard extends HookConsumerWidget {
   }
 }
 
-/// Wraps the small download icon so D-pad / Tab focus is unmistakable when it
-/// has focus (the IconButton's default focus ring is too subtle on TV).
+/// Wraps a small episode action so D-pad / Tab focus is unmistakable when
+/// it has focus (the chip's default focus ring is too subtle on TV).
+///
+/// The wrapper itself is a passive observer, like the card's outer Focus:
+/// the chip inside is the action's one traversal stop, so there is no
+/// second stop on the same rect. [onFocusChange] still reports the
+/// descendant's focus, and key events the chip does not consume bubble up
+/// to [onKeyEvent] here.
 class _FocusableActionWrapper extends StatefulWidget {
   final Widget child;
-  final FocusNode focusNode;
+
+  /// Observer node; only the download action passes one (it already owns a
+  /// node in the card). It is never a traversal target either way.
+  final FocusNode? focusNode;
   final FocusNode bodyFocusNode;
+
+  /// The same callback the chip's tap runs, for remote keys the chip's
+  /// InkWell does not turn into an activation (the TV select key).
+  final VoidCallback onActivate;
+
   const _FocusableActionWrapper({
     required this.child,
-    required this.focusNode,
+    this.focusNode,
     required this.bodyFocusNode,
+    required this.onActivate,
   });
 
   @override
@@ -929,25 +981,33 @@ class _FocusableActionWrapperState extends State<_FocusableActionWrapper> {
     final primary = Theme.of(context).colorScheme.primary;
     return Focus(
       focusNode: widget.focusNode,
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
       onFocusChange: (f) => setState(() => _focused = f),
       onKeyEvent: (node, event) {
-        // Left from the download icon returns focus to the card body.
+        // The actions sit at the card row's trailing edge, so the key
+        // back toward the body is Left in LTR and Right in RTL (Arabic),
+        // where the row mirrors and the actions end up on the left. The
+        // opposite arrow is left to traversal, toward the next card.
+        final returnKey = Directionality.of(context) == TextDirection.rtl
+            ? LogicalKeyboardKey.arrowRight
+            : LogicalKeyboardKey.arrowLeft;
         if ((event is KeyDownEvent || event is KeyRepeatEvent) &&
-            event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+            event.logicalKey == returnKey &&
             widget.bodyFocusNode.canRequestFocus) {
           widget.bodyFocusNode.requestFocus();
           return KeyEventResult.handled;
         }
-        // Enter/Select on the download icon activates it (the child
-        // IconButton/InkWell already handles mouse tap, but D-pad
-        // select events may not propagate to the IconButton.onPressed).
+        // Enter/Space belong to the focused chip's InkWell (Space may only
+        // activate on key-up, so handling it here too could run the action
+        // twice). The remote's select key is not an InkWell activation, so
+        // handle that one explicitly; if a future InkWell consumes it
+        // first, this never sees it and the action still runs once.
         if (event is KeyDownEvent &&
-            (event.logicalKey == LogicalKeyboardKey.select ||
-                event.logicalKey == LogicalKeyboardKey.enter ||
-                event.logicalKey == LogicalKeyboardKey.space)) {
-          // Find and activate the nearest InkWell / IconButton child.
-          // The child's onPressed is what we need to trigger.
-          return KeyEventResult.ignored; // Let it bubble to the IconButton
+            event.logicalKey == LogicalKeyboardKey.select) {
+          widget.onActivate();
+          return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
       },

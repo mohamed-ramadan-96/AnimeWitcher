@@ -507,8 +507,12 @@ class SkipPill extends StatelessWidget {
     return FocusTraversalGroup(
       child: Focus(
         focusNode: focusNode,
-        autofocus: isTv && controlsVisible,
-        canRequestFocus: controlsVisible,
+        // On TV the pill is the only actionable prompt during an intro,
+        // which normally plays with the chrome hidden: it must be
+        // focusable and take focus when it appears even then, or OK can
+        // never reach it. Touch keeps the old chrome-gated behaviour.
+        autofocus: isTv,
+        canRequestFocus: isTv || controlsVisible,
         onKeyEvent: (_, event) => handlePlayerActivationKey(event, onPressed),
         child: Builder(
           builder: (context) {

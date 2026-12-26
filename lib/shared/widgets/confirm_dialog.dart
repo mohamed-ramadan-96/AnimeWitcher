@@ -40,6 +40,9 @@ Future<bool> showConfirmDialog(
               ),
         actions: <Widget>[
           TextButton(
+            // D-pad landing spot: a destructive confirm must not be the
+            // button a stray OK press hits, so Cancel starts focused.
+            autofocus: destructive,
             onPressed: () => Navigator.pop(dialogContext, false),
             child: Text(
               cancelLabel ??
@@ -48,6 +51,7 @@ Future<bool> showConfirmDialog(
             ),
           ),
           FilledButton(
+            autofocus: !destructive,
             style: destructive
                 ? FilledButton.styleFrom(
                     backgroundColor: colors.error,

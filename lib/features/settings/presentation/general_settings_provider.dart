@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -23,6 +24,14 @@ class GeneralSettings {
   final List<String> streamServerPriority;
   final List<String> streamQualityPriority;
 
+  /// Remote key that moves focus straight to the navigation bar on TV,
+  /// as a [LogicalKeyboardKey.keyId]; null until remapped in Settings
+  /// (Home and navigation), meaning the Menu key.
+  final int? navBarButtonKeyId;
+
+  int get effectiveNavBarButtonKeyId =>
+      navBarButtonKeyId ?? LogicalKeyboardKey.contextMenu.keyId;
+
   const GeneralSettings({
     this.defaultHomeScreen = '/home',
     this.alwaysOnTop = false,
@@ -47,6 +56,7 @@ class GeneralSettings {
     bool? autoSelectStreamSource,
     List<String>? streamServerPriority,
     List<String>? streamQualityPriority,
+    int? navBarButtonKeyId,
   }) {
     return GeneralSettings(
       defaultHomeScreen: defaultHomeScreen ?? this.defaultHomeScreen,
@@ -63,6 +73,7 @@ class GeneralSettings {
       streamServerPriority: streamServerPriority ?? this.streamServerPriority,
       streamQualityPriority:
           streamQualityPriority ?? this.streamQualityPriority,
+      navBarButtonKeyId: navBarButtonKeyId ?? this.navBarButtonKeyId,
     );
   }
 }
@@ -111,6 +122,9 @@ class GeneralSettingsNotifier extends _$GeneralSettingsNotifier {
       streamQualityPriority: normalizeStreamPriority(
         storedQualities is Iterable ? storedQualities : null,
         defaultStreamQualityPriority,
+      ),
+      navBarButtonKeyId: repository.getPlayerSetting<int>(
+        'nav_bar_button_key_id',
       ),
     );
   }
@@ -251,6 +265,15 @@ class GeneralSettingsNotifier extends _$GeneralSettingsNotifier {
         .read(settingsRepositoryProvider)
         .setPlayerSetting('stream_source_quality_priority', normalized);
     state = state.copyWith(streamQualityPriority: normalized);
+  }
+
+  /// Remaps (or, with the Menu key's id, resets) the remote key that
+  /// jumps focus to the navigation bar on TV.
+  Future<void> setNavBarButtonKeyId(int keyId) async {
+    await ref
+        .read(settingsRepositoryProvider)
+        .setPlayerSetting('nav_bar_button_key_id', keyId);
+    state = state.copyWith(navBarButtonKeyId: keyId);
   }
 
   Future<void> setAlwaysOnTop(bool enabled) async {

@@ -61,10 +61,23 @@ class HomeSectionHeader extends StatelessWidget {
         ],
       ],
     );
-    final actions = <Widget>[...?middle, ?action];
+    // Ordered traversal: title first, then middle/view-all actions, so
+    // sequential focus reaches view-all instead of geometric traversal
+    // skipping past the header row.
+    final orderedHeading = FocusTraversalOrder(
+      order: const NumericFocusOrder(0),
+      child: heading,
+    );
+    final actions = <Widget>[
+      for (final (index, headerAction) in [...?middle, ?action].indexed)
+        FocusTraversalOrder(
+          order: NumericFocusOrder(index + 1.0),
+          child: headerAction,
+        ),
+    ];
     final inline = Row(
       children: [
-        Expanded(child: heading),
+        Expanded(child: orderedHeading),
         ...actions,
       ],
     );
@@ -79,23 +92,26 @@ class HomeSectionHeader extends StatelessWidget {
             : LayoutConstants.spacingMd,
         bottomPadding,
       ),
-      child: wrapTitle && actions.isNotEmpty
-          ? LayoutBuilder(
-              builder: (context, slot) {
-                // Reserve roughly twelve ems for an enlarged title and its
-                // action. Sharing fewer made Arabic words break across lines.
-                if (slot.maxWidth >= 12 * scaledTitle) return inline;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    heading,
-                    Wrap(alignment: WrapAlignment.end, children: actions),
-                  ],
-                );
-              },
-            )
-          : inline,
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: wrapTitle && actions.isNotEmpty
+            ? LayoutBuilder(
+                builder: (context, slot) {
+                  // Reserve roughly twelve ems for an enlarged title and its
+                  // action. Sharing fewer made Arabic words break across lines.
+                  if (slot.maxWidth >= 12 * scaledTitle) return inline;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      orderedHeading,
+                      Wrap(alignment: WrapAlignment.end, children: actions),
+                    ],
+                  );
+                },
+              )
+            : inline,
+      ),
     );
   }
 }

@@ -84,6 +84,10 @@ Future<void> showGlassPreferencePicker({
                   ),
                 ),
               FilledButton(
+                // The choice cards are built by the caller and carry no
+                // autofocus of their own; Apply is the D-pad landing spot
+                // and the cards are one directional step away.
+                autofocus: true,
                 onPressed: () {
                   onConfirm();
                   Navigator.of(dialogContext).pop();

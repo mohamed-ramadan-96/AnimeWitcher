@@ -7,6 +7,7 @@ import '../../../../core/account/animewitcher_account_models.dart';
 import '../../../../core/account/animewitcher_title_report.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/utils/catalog_text_direction.dart';
+import '../../../../shared/widgets/dpad_text_field_exit.dart';
 import '../../../../shared/widgets/glass_dialog.dart';
 import '../../../settings/presentation/account_screen.dart';
 
@@ -64,7 +65,12 @@ class AnimeWitcherReportDialog extends StatefulWidget {
 
 class _AnimeWitcherReportDialogState extends State<AnimeWitcherReportDialog> {
   final _controller = TextEditingController();
-  final _description = FocusNode();
+  // Multiline: caret arrows stay, Escape drops focus so a remote can reach
+  // the dialog actions.
+  final _description = FocusNode(
+    onKeyEvent: (node, event) =>
+        handleDpadTextFieldExit(node, event, multiline: true),
+  );
   static final _visibleContent = RegExp(r'[^\s\p{Cf}]', unicode: true);
   bool _sending = false;
   bool _expired = false;

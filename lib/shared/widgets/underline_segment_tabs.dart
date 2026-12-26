@@ -250,3 +250,84 @@ class _LazyTabChildState extends State<LazyTabChild> {
     return widget.builder(context);
   }
 }
+
+/// A [TabBarView] whose off-current pages cannot take focus.
+///
+/// Adjacent pages stay mounted (built) while off-screen, so without this a
+/// D-pad press at a grid's edge can land on a card in the neighbouring page
+/// and warp the pager sideways. Only the settled/current page is focusable;
+/// touch and swipe behaviour are unchanged.
+class FocusContainedTabBarView extends StatefulWidget {
+  const FocusContainedTabBarView({
+    super.key,
+    this.controller,
+    this.viewKey,
+    required this.children,
+  });
+
+  /// Falls back to [DefaultTabController.of] when null, like [TabBarView].
+  final TabController? controller;
+
+  /// Key for the inner [TabBarView], for callers/tests that locate the pager.
+  final Key? viewKey;
+
+  final List<Widget> children;
+
+  @override
+  State<FocusContainedTabBarView> createState() =>
+      _FocusContainedTabBarViewState();
+}
+
+class _FocusContainedTabBarViewState extends State<FocusContainedTabBarView> {
+  TabController? _controller;
+  int _currentIndex = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _attach(widget.controller ?? DefaultTabController.of(context));
+  }
+
+  @override
+  void didUpdateWidget(covariant FocusContainedTabBarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != null &&
+        !identical(widget.controller, _controller)) {
+      _attach(widget.controller!);
+    }
+  }
+
+  void _attach(TabController controller) {
+    if (identical(controller, _controller)) return;
+    _controller?.removeListener(_handleTabChange);
+    _controller = controller..addListener(_handleTabChange);
+    _currentIndex = controller.index;
+  }
+
+  @override
+  void dispose() {
+    _controller?.removeListener(_handleTabChange);
+    super.dispose();
+  }
+
+  // The controller notifies on every animation tick; only an index change
+  // flips which page is focusable, so only that rebuilds (with the same
+  // child widget instances, leaving page contents untouched).
+  void _handleTabChange() {
+    final index = _controller?.index;
+    if (!mounted || index == null || index == _currentIndex) return;
+    setState(() => _currentIndex = index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TabBarView(
+      key: widget.viewKey,
+      controller: _controller,
+      children: [
+        for (final (index, child) in widget.children.indexed)
+          ExcludeFocus(excluding: index != _currentIndex, child: child),
+      ],
+    );
+  }
+}

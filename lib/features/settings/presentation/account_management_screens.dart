@@ -14,6 +14,7 @@ import '../../../core/utils/account_profile_cover.dart';
 import '../../../core/utils/layout_constants.dart';
 import '../../../core/utils/localized_text.dart';
 import '../../../shared/widgets/app_page_header.dart';
+import '../../../shared/widgets/dpad_text_field_exit.dart';
 import '../../../shared/widgets/glass_dialog.dart';
 import 'account_cropped_cover_preview.dart';
 import 'account_image_crop_screen.dart';
@@ -531,19 +532,25 @@ class _AnimeWitcherProfileEditScreenState
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: LayoutConstants.spacingMd),
-      child: TextField(
-        controller: controller,
-        maxLength: maxLength,
-        maxLines: maxLines,
-        keyboardType: keyboardType,
-        textInputAction: textInputAction,
-        readOnly: readOnly,
-        onChanged: _editDraft,
-        onSubmitted: onSubmitted,
-        decoration: InputDecoration(
-          labelText: label,
-          helperText: helperText,
-          border: const OutlineInputBorder(),
+      // Up/Down leave a single-line field for the next control; a multiline
+      // one keeps caret arrows and only lets Escape drop focus.
+      child: DpadExitFocus(
+        multiline: maxLines > 1,
+        builder: (focusNode) => TextField(
+          controller: controller,
+          focusNode: focusNode,
+          maxLength: maxLength,
+          maxLines: maxLines,
+          keyboardType: keyboardType,
+          textInputAction: textInputAction,
+          readOnly: readOnly,
+          onChanged: _editDraft,
+          onSubmitted: onSubmitted,
+          decoration: InputDecoration(
+            labelText: label,
+            helperText: helperText,
+            border: const OutlineInputBorder(),
+          ),
         ),
       ),
     );
@@ -745,46 +752,52 @@ class _AnimeWitcherChangeEmailScreenState
           ),
         ),
         const SizedBox(height: LayoutConstants.spacingLg),
-        TextField(
-          controller: _emailController,
-          autofocus: true,
-          readOnly: _submitting,
-          onChanged: _clearFailure,
-          textDirection: TextDirection.ltr,
-          autocorrect: false,
-          enableSuggestions: false,
-          keyboardType: TextInputType.emailAddress,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.newUsername],
-          decoration: InputDecoration(
-            labelText: appText(
-              context,
-              english: 'New email address',
-              arabic: 'البريد الإلكتروني الجديد',
+        DpadExitFocus(
+          builder: (focusNode) => TextField(
+            controller: _emailController,
+            focusNode: focusNode,
+            autofocus: true,
+            readOnly: _submitting,
+            onChanged: _clearFailure,
+            textDirection: TextDirection.ltr,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.newUsername],
+            decoration: InputDecoration(
+              labelText: appText(
+                context,
+                english: 'New email address',
+                arabic: 'البريد الإلكتروني الجديد',
+              ),
+              prefixIcon: const Icon(Icons.alternate_email_rounded),
+              border: const OutlineInputBorder(),
             ),
-            prefixIcon: const Icon(Icons.alternate_email_rounded),
-            border: const OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: LayoutConstants.spacingMd),
-        TextField(
-          controller: _passwordController,
-          readOnly: _submitting,
-          onChanged: _clearFailure,
-          obscureText: true,
-          textInputAction: TextInputAction.done,
-          autofillHints: const [AutofillHints.password],
-          onSubmitted: (_) {
-            if (!_submitting) _submit();
-          },
-          decoration: InputDecoration(
-            labelText: appText(
-              context,
-              english: 'Current password',
-              arabic: 'كلمة المرور الحالية',
+        DpadExitFocus(
+          builder: (focusNode) => TextField(
+            controller: _passwordController,
+            focusNode: focusNode,
+            readOnly: _submitting,
+            onChanged: _clearFailure,
+            obscureText: true,
+            textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.password],
+            onSubmitted: (_) {
+              if (!_submitting) _submit();
+            },
+            decoration: InputDecoration(
+              labelText: appText(
+                context,
+                english: 'Current password',
+                arabic: 'كلمة المرور الحالية',
+              ),
+              prefixIcon: const Icon(Icons.password_rounded),
+              border: const OutlineInputBorder(),
             ),
-            prefixIcon: const Icon(Icons.password_rounded),
-            border: const OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: LayoutConstants.spacingLg),
@@ -984,20 +997,23 @@ class _AnimeWitcherChangePasswordScreenState
     bool isNew = false,
     ValueChanged<String>? onSubmitted,
   }) {
-    return TextField(
-      controller: controller,
-      readOnly: _submitting,
-      onChanged: _clearFailure,
-      obscureText: true,
-      textInputAction: action,
-      autofillHints: [
-        isNew ? AutofillHints.newPassword : AutofillHints.password,
-      ],
-      onSubmitted: onSubmitted,
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: const Icon(Icons.password_rounded),
-        border: const OutlineInputBorder(),
+    return DpadExitFocus(
+      builder: (focusNode) => TextField(
+        controller: controller,
+        focusNode: focusNode,
+        readOnly: _submitting,
+        onChanged: _clearFailure,
+        obscureText: true,
+        textInputAction: action,
+        autofillHints: [
+          isNew ? AutofillHints.newPassword : AutofillHints.password,
+        ],
+        onSubmitted: onSubmitted,
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: const Icon(Icons.password_rounded),
+          border: const OutlineInputBorder(),
+        ),
       ),
     );
   }
