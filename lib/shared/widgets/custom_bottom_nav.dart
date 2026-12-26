@@ -352,7 +352,11 @@ class _NavTabCellState extends State<_NavTabCell> {
       label: widget.label,
       child: Tooltip(
         message: widget.label,
-        child: AnimatedContainer(
+        child: Padding(
+          // TV ring/fill inset 6dp like the selected highlight, so its
+          // corners are not sheared by the dock's own clip at end cells.
+          padding: EdgeInsets.all(isTv ? 6 : 0),
+          child: AnimatedContainer(
           // Instant on TV: D-pad focus feedback must not lag a frame
           // behind the key, and animating the ring repaints per frame.
           duration: Duration(milliseconds: isTv ? 0 : 150),
@@ -360,7 +364,7 @@ class _NavTabCellState extends State<_NavTabCell> {
           // a DecoratedBox/Padding only on focus would replace the InkWell
           // just as Flutter moves keyboard focus to it.
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: BorderRadius.circular(isTv ? 20 : 26),
             // On TV the ring is the only "cursor" there is: thicker, with
             // a tinted fill, so it reads from across the room.
             color: isTv && _isFocused
@@ -384,7 +388,7 @@ class _NavTabCellState extends State<_NavTabCell> {
                 : null,
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: BorderRadius.circular(isTv ? 20 : 26),
             focusNode: widget.focusNode,
             focusColor: Colors.transparent,
             hoverColor: colorScheme.primary.withValues(alpha: 0.08),
@@ -392,6 +396,7 @@ class _NavTabCellState extends State<_NavTabCell> {
             onFocusChange: (focused) => setState(() => _isFocused = focused),
             onTap: widget.onTap,
             child: Center(child: icon),
+          ),
           ),
         ),
       ),

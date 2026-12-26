@@ -45,6 +45,8 @@ class HomePopularCharactersSection extends StatelessWidget {
           SizedBox(
             height: listHeight,
             child: HomeShelfRail<AnimeWitcherCharacterHit>(
+              // Focused card scales 1.03; hard clip sheared its ring.
+              clipBehavior: Clip.none,
               items: characters,
               identity: (item) => item.id,
               stride: cardWidth + spacing,

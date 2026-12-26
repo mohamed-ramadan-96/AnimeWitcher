@@ -246,8 +246,10 @@ class _CardsWrapperState extends State<CardsWrapper>
   );
 
   Widget _buildCard(BuildContext context) {
+    // Foreground decoration: a background border insets the child by its
+    // width, so the poster shrank 6dp and the caption reflowed on focus.
     final card = Container(
-      decoration: _decoration(context),
+      foregroundDecoration: _decoration(context),
       child: widget.child,
     );
     final animation = _scaleAnimation;
@@ -352,7 +354,8 @@ class _CardFace extends DecoratedBox {
     required Widget child,
   }) : super(
          decoration: decoration,
-         child: Padding(padding: decoration.padding, child: child),
+         position: DecorationPosition.foreground,
+         child: child,
        );
 
   final Animation<double>? animation;

@@ -131,6 +131,7 @@ class DetailsHeroLibraryMenu extends StatelessWidget {
     return DetailsTvFocusRing(
       borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
       scaleOnFocus: true,
+      hugChild: true,
       child: PopupMenuButton<String>(
       tooltip: appText(context, english: 'Choose list', arabic: 'اختر قائمة'),
       borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),

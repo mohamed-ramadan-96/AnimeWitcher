@@ -48,11 +48,18 @@ class DetailsTvFocusRing extends ConsumerStatefulWidget {
     required this.borderRadius,
     this.ringColor,
     this.scaleOnFocus = false,
+    this.hugChild = false,
     required this.child,
   });
 
   final BorderRadius borderRadius;
   final Color? ringColor;
+
+  /// Shrink the ring to the child's intrinsic size when the slot is wider
+  /// than the visible control (the hero pills sit in reserved-width slots
+  /// and align to the start edge, so a slot-wide ring left empty space
+  /// inside it on the end side). TV only; off TV layout is untouched.
+  final bool hugChild;
 
   /// Grow the child slightly while focused (hero actions). A paint-only
   /// transform: layout and traversal rects do not move.
@@ -116,16 +123,7 @@ class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
       );
     }
     final corner = widget.borderRadius.topLeft.x;
-    return Focus(
-      focusNode: _node,
-      canRequestFocus: false,
-      skipTraversal: true,
-      includeSemantics: false,
-      // Plain Stack + bordered boxes outside the child's bounds: no
-      // painter, no clip, nothing that can cover or hide the child.
-      // White outer line reads on dark glass/backdrop, black inner line
-      // reads on the yellow fill; both cannot vanish at once.
-      child: Stack(
+    final stack = Stack(
         clipBehavior: Clip.none,
         children: [
           child,
@@ -160,7 +158,32 @@ class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
             ),
           ],
         ],
-      ),
+    );
+    return Focus(
+      focusNode: _node,
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      // Plain Stack + bordered boxes outside the child's bounds: no
+      // painter, no clip, nothing that can cover or hide the child.
+      // White outer line reads on dark glass/backdrop, black inner line
+      // reads on the yellow fill; both cannot vanish at once. The Stack
+      // loosens tight slot constraints, so the child keeps its intrinsic
+      // size at the start edge while the ring spans the whole slot;
+      // hugChild shrink-wraps the ring onto the visible control instead.
+      child: widget.hugChild && isTv
+          ? LayoutBuilder(
+              builder: (context, constraints) =>
+                  constraints.hasTightWidth || constraints.hasTightHeight
+                  ? Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: stack,
+                    )
+                  : stack,
+            )
+          : stack,
     );
   }
 }
@@ -485,18 +508,56 @@ class DetailsTvTraversalState extends State<DetailsTvTraversal> {
       final rect = _nodeRect(stop.node);
       if (rect == null) return;
       final size = MediaQuery.sizeOf(context);
-      final fullyVisible =
-          rect.top >= 0 &&
-          rect.bottom <= size.height &&
+      // Comfortably visible, not merely inside the screen rect: a stop
+      // whose top sits under the floating back bar (or a hair below the
+      // viewport edge) counted as "fully visible" before, so no scroll
+      // happened and the episodes header stayed clipped to a thin strip
+      // with its title eaten. Require real margin on both ends.
+      const topMargin = 88.0;
+      const bottomMargin = 32.0;
+      final comfortablyVisible =
+          rect.top >= topMargin &&
+          rect.bottom <= size.height - bottomMargin &&
           rect.left >= 0 &&
           rect.right <= size.width;
-      if (fullyVisible) return;
+      if (comfortablyVisible) return;
       Scrollable.ensureVisible(
         stop.node.context!,
-        alignment: 0.4,
+        alignment: 0.25,
         duration: const Duration(milliseconds: 150),
         curve: Curves.easeOutCubic,
-      );
+      ).then((_) {
+        // ensureVisible aligns within the nearest scrollable's viewport,
+        // which the floating chrome can still overlap. Verify against the
+        // screen and nudge the page scroll so the whole stop, ring
+        // included, clears the margins.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || stop.node.context == null) return;
+          final settled = _nodeRect(stop.node);
+          if (settled == null) return;
+          final controller = widget.scrollController;
+          if (!controller.hasClients) return;
+          final position = controller.position;
+          var delta = 0.0;
+          if (settled.top < topMargin) {
+            delta = settled.top - topMargin;
+          } else if (settled.bottom > size.height - bottomMargin &&
+              settled.height <= size.height - topMargin - bottomMargin) {
+            delta = settled.bottom - (size.height - bottomMargin);
+          }
+          if (delta.abs() < 1) return;
+          final target = (position.pixels + delta).clamp(
+            position.minScrollExtent,
+            position.maxScrollExtent,
+          );
+          if ((target - position.pixels).abs() < 1) return;
+          position.animateTo(
+            target,
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOutCubic,
+          );
+        });
+      });
     });
   }
 
@@ -721,7 +782,12 @@ class DetailsTvTraversalState extends State<DetailsTvTraversal> {
     // scrollable tab bar) instead of escaping into another row. PagedRail
     // rows handle their own Left/Right before this scope sees the key.
     final scrollable = _nearestScrollable(primary, Axis.horizontal);
-    if (scrollable != null && at >= 0) {
+    // Never reveal through a pager: at a poster-grid edge the nearest
+    // horizontal scrollable is the extra-tabs PageView, and scrolling it
+    // switched tabs while focus stayed on the old page's card.
+    if (scrollable != null &&
+        scrollable.widget.controller is! PageController &&
+        at >= 0) {
       final position = scrollable.position;
       final axisIsLeft = position.axisDirection == AxisDirection.left;
       final canReveal = left == axisIsLeft

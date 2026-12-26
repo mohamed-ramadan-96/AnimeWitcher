@@ -643,9 +643,7 @@ class _PreviewNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return DetailsTvFocusRing(
-      borderRadius: BorderRadius.circular(14),
-      child: Material(
+    final notice = Material(
         color: colors.surfaceContainerHighest.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
@@ -656,13 +654,17 @@ class _PreviewNotice extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(text, style: TextStyle(color: colors.onSurfaceVariant)),
-                  TextButton(
-                    onPressed: onTap,
-                    child: Text(
-                      appText(
-                        context,
-                        english: 'Retry',
-                        arabic: 'إعادة المحاولة',
+                  // Ring the button, not the whole notice.
+                  DetailsTvFocusRing(
+                    borderRadius: BorderRadius.circular(999),
+                    child: TextButton(
+                      onPressed: onTap,
+                      child: Text(
+                        appText(
+                          context,
+                          english: 'Retry',
+                          arabic: 'إعادة المحاولة',
+                        ),
                       ),
                     ),
                   ),
@@ -682,7 +684,11 @@ class _PreviewNotice extends StatelessWidget {
                 ),
               ),
             ),
-        ),
+    );
+    if (retry) return notice;
+    return DetailsTvFocusRing(
+      borderRadius: BorderRadius.circular(14),
+      child: notice,
     );
   }
 }

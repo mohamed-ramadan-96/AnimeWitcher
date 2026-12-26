@@ -261,10 +261,12 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
     // full-cell shape, same 26dp radius, same focus ring/tint and
     // icon size — not a separate fully-round circle.
     final button = widget.inNavigationBar
-        ? AnimatedContainer(
+        ? Padding(
+            padding: EdgeInsets.all(effectiveIsTv ? 6 : 0),
+            child: AnimatedContainer(
             duration: Duration(milliseconds: effectiveIsTv ? 0 : 150),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(effectiveIsTv ? 20 : 26),
               color: effectiveIsTv && _isFocused
                   ? colors.primary.withValues(alpha: 0.18)
                   : Colors.transparent,
@@ -276,7 +278,7 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
             child: InkWell(
               key: const ValueKey<String>('app-side-menu-button'),
               focusNode: widget.focusNode,
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(effectiveIsTv ? 20 : 26),
               focusColor: Colors.transparent,
               hoverColor: colors.primary.withValues(alpha: 0.08),
               onFocusChange: (focused) =>
@@ -289,6 +291,7 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
                   color: colors.onSurfaceVariant,
                 ),
               ),
+            ),
             ),
           )
         : Material(

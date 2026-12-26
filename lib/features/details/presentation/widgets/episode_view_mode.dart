@@ -74,6 +74,7 @@ class EpisodeViewModeToggle extends ConsumerWidget {
     final mode = ref.watch(episodeViewModeProvider);
 
     return AppleLiquidGlassSurface(
+          clipBehavior: Clip.none,
       borderRadius: BorderRadius.circular(height / 2),
       // This sits on the page, not over artwork. Keep the dark capsule
       // for dark themes, but give light-theme glyphs their raised light

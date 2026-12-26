@@ -30,6 +30,7 @@ SizedBox buildDetailsTopReportButton({
   dimension: 46,
   child: DetailsTvFocusRing(
     borderRadius: BorderRadius.circular(23),
+    hugChild: true,
     child: IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
@@ -263,6 +264,7 @@ Widget buildDetailsHeroPrimaryPill({
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
         ringColor: Theme.of(context).colorScheme.onPrimary,
         scaleOnFocus: true,
+        hugChild: true,
         child: Material(
           key: materialKey,
           color: onTap != null
@@ -542,6 +544,7 @@ class DetailsHeroPill extends StatelessWidget {
         : DetailsTvFocusRing(
             borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
             scaleOnFocus: true,
+            hugChild: true,
             child: Material(
               color: Colors.transparent,
               borderRadius: BorderRadius.circular(
@@ -590,6 +593,7 @@ class DetailsHeroIconButton extends StatelessWidget {
       child: DetailsTvFocusRing(
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
         scaleOnFocus: true,
+        hugChild: true,
         child: AppleLiquidGlassSurface(
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
         interactive: onPressed != null,

@@ -13,6 +13,7 @@ import '../../../../core/extensions/providers/anime3rb_provider.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/storage/anime3rb_library_service.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/responsive_breakpoints.dart';
 import '../../../comments/presentation/anime3rb_comments_screen.dart';
 import '../../../comments/presentation/animewitcher_comments_screen.dart';
 import '../details_ratings.dart';
@@ -735,13 +736,19 @@ class _DetailsRatingsRowState extends ConsumerState<DetailsRatingsRow> {
             const SizedBox(height: 8),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: ScaleRatingBar(
+              // Ten 20px stars are ten redundant D-pad stops with
+              // overlapping rings; on TV the Rate button below is the
+              // one stop that opens the picker.
+              child: ExcludeFocus(
+                excluding: context.isTv,
+                child: ScaleRatingBar(
                 key: kDetailsRatingsUserStarsKey,
                 rating: shownRating,
                 enabled: ratings.canRate,
                 starSize: 18,
                 padding: const EdgeInsets.symmetric(horizontal: 1),
                 onChanged: ratings.canRate ? (_) => _onRatePressed() : null,
+                ),
               ),
             ),
           ],

@@ -187,7 +187,10 @@ class _DetailsLoadFailureState extends State<_DetailsLoadFailure>
             spacing: 12,
             runSpacing: 12,
             children: [
-              buildRetryButton(context),
+              DetailsTvFocusRing(
+                borderRadius: BorderRadius.circular(999),
+                child: buildRetryButton(context),
+              ),
               DetailsTvFocusRing(
                 borderRadius: BorderRadius.circular(999),
                 child: OutlinedButton.icon(

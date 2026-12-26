@@ -387,9 +387,11 @@ class DetailsSeasonListWrapper extends ConsumerWidget {
     final seasons = seasonMap.keys.toList()..sort();
 
     return SizedBox(
-      height: 40 + bottomInset,
+      // +12 with 6px vertical padding: the TV focus ring paints 6px
+      // outside the chip and the ListView hard-clips it otherwise.
+      height: 52 + bottomInset,
       child: ListView.separated(
-        padding: EdgeInsets.only(bottom: bottomInset),
+        padding: EdgeInsets.only(top: 6, bottom: bottomInset + 6),
         scrollDirection: Axis.horizontal,
         itemCount: seasons.length,
         separatorBuilder: (_, _) =>
@@ -910,9 +912,23 @@ Widget buildDetailsSortToggle(
           ? appText(context, english: 'Oldest first', arabic: 'الأقدم أولاً')
           : appText(context, english: 'Newest first', arabic: 'الأحدث أولاً'),
       hint: next,
-      child: SizedBox(
+      child: Consumer(
+        builder: (context, ref, _) {
+          final isTv = ref.watch(
+            deviceProfileProvider.select(
+              (state) => state.asData?.value.isTv ?? false,
+            ),
+          );
+          return SizedBox(
         height: 40,
+        // TV: square slot so the glass circle, the InkWell focus fill and
+        // the ring are concentric. The old height-only slot let the ring's
+        // Stack loosen constraints, leaving the InkWell at its intrinsic
+        // 46x22 in the top of the 40px circle — a yellow half-disc offset
+        // from the outline when focused.
+        width: isTv ? 40 : null,
         child: AppleLiquidGlassSurface(
+          clipBehavior: Clip.none,
           borderRadius: BorderRadius.circular(20),
           interactive: true,
           fallbackColor: kDetailsHeroGlassFallback,
@@ -927,19 +943,33 @@ Widget buildDetailsSortToggle(
             child: InkWell(
               key: inkWellKey,
               borderRadius: BorderRadius.circular(20),
+              customBorder: isTv ? const CircleBorder() : null,
+              // The double ring is the TV focus cue; the theme focus wash
+              // only muddies the small circle.
+              focusColor: isTv ? Colors.transparent : null,
               onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: DetailsRotatingArrow(
-                  icon: Icons.arrow_upward_rounded,
-                  flipped: ascending,
-                  size: 22,
-                ),
-              ),
+              child: isTv
+                  ? Center(
+                      child: DetailsRotatingArrow(
+                        icon: Icons.arrow_upward_rounded,
+                        flipped: ascending,
+                        size: 22,
+                      ),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: DetailsRotatingArrow(
+                        icon: Icons.arrow_upward_rounded,
+                        flipped: ascending,
+                        size: 22,
+                      ),
+                    ),
             ),
           ),
         ),
         ),
+          );
+        },
       ),
     ),
   );
@@ -1011,7 +1041,9 @@ class _LanguageButtonState extends State<_LanguageButton> {
                     : (widget.isSelected
                           ? colors.primary.withValues(alpha: 80 / 255)
                           : Colors.transparent),
-                width: _isFocused ? (context.isTv ? 3 : 2) : 1,
+                // Constant width on TV so focus does not grow the button
+                // and shift its neighbours in the Wrap.
+                width: context.isTv ? 3 : (_isFocused ? 2 : 1),
               ),
             ),
             child: Text(

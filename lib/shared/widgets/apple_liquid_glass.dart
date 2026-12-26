@@ -591,6 +591,11 @@ class AppleLiquidGlassSurface extends StatelessWidget {
   /// in a scrolling list turn it off and keep the fill.
   final bool fallbackBlur;
 
+  /// Clip for the surface bounds. TV focus rings paint a few px outside
+  /// their control; surfaces hosting ringed controls pass [Clip.none] so
+  /// the ring arcs are not sheared off at the glass edge.
+  final Clip clipBehavior;
+
   const AppleLiquidGlassSurface({
     super.key,
     required this.child,
@@ -600,6 +605,7 @@ class AppleLiquidGlassSurface extends StatelessWidget {
     this.fallbackColor = Colors.transparent,
     this.fallbackBorder,
     this.fallbackBlur = true,
+    this.clipBehavior = Clip.antiAlias,
   });
 
   @override
@@ -621,7 +627,11 @@ class AppleLiquidGlassSurface extends StatelessWidget {
       );
       // No blur behind it any more: a plain fill, as the rest of the app's
       // controls are drawn.
-      return ClipRRect(borderRadius: borderRadius, child: surface);
+      return ClipRRect(
+        borderRadius: borderRadius,
+        clipBehavior: clipBehavior,
+        child: surface,
+      );
     }
 
     final cornerRadius = borderRadius.topLeft.x;

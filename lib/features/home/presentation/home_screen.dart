@@ -1524,7 +1524,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ? _buildAllSectionsHidden(context)
                     : _buildEmptyCatalogue(context),
               ),
-            const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
+            SliverPadding(
+              padding: EdgeInsets.only(
+                // TV: last row must clear the focus info panel + dock.
+                bottom: context.isTv
+                    ? TvFocusInfoPanel.reservedHeight
+                    : 100,
+              ),
+            ),
           ],
         ),
       ),
@@ -1714,7 +1721,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 child: _buildEmptyCatalogue(context),
               ),
 
-            const SliverPadding(padding: EdgeInsets.only(bottom: 100)),
+            SliverPadding(
+              padding: EdgeInsets.only(
+                // TV: last row must clear the focus info panel + dock.
+                bottom: context.isTv
+                    ? TvFocusInfoPanel.reservedHeight
+                    : 100,
+              ),
+            ),
           ],
         ),
       ),

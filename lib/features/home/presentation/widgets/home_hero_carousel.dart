@@ -568,7 +568,7 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
                   ? RepaintBoundary(
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
-                        decoration: BoxDecoration(
+                        foregroundDecoration: BoxDecoration(
                           border: _isFocusHighlighted
                               ? Border.all(
                                   color: Theme.of(context).colorScheme.primary,
@@ -586,7 +586,7 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
                       padding: EdgeInsets.zero,
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
-                        decoration: BoxDecoration(
+                        foregroundDecoration: BoxDecoration(
                           border: _isFocusHighlighted
                               ? Border.all(
                                   color: Theme.of(context).colorScheme.primary,

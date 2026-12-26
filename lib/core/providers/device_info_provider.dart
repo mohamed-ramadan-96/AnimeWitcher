@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../utils/artwork_quality.dart';
+import '../utils/responsive_breakpoints.dart';
 
 part 'device_info_provider.g.dart';
 
@@ -45,6 +46,7 @@ Future<DeviceProfile> deviceProfile(Ref ref) async {
         final androidInfo = await deviceInfo.androidInfo;
         configureArtworkMemoryClass(lowRamAndroid: androidInfo.isLowRamDevice);
         isTv = androidInfo.systemFeatures.contains('android.software.leanback');
+        configureLeanbackDevice(isTv: isTv);
       }
     }
 

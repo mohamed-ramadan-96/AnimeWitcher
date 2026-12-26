@@ -58,6 +58,8 @@ class NewsSection extends StatelessWidget {
             SizedBox(
               height: railHeight,
               child: HomeShelfRail<NewsItem>(
+                // Focused card scales 1.04; hard clip sheared its ring.
+                clipBehavior: Clip.none,
                 items: items,
                 identity: (item) => (item.id, item.newsUrl, item.docRef),
                 // 200 content + a ten-point gap inside each fixed stride.

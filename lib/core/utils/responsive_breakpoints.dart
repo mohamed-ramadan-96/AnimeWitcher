@@ -5,6 +5,18 @@ import 'package:flutter/material.dart';
 
 enum DeviceScreenType { mobile, tablet, desktop }
 
+bool _leanbackDevice = false;
+
+/// Records the real leanback result once the device profile resolves.
+///
+/// The [ResponsiveContext.isTv] heuristic alone is false on some Android
+/// TVs (non-directional navigation config, non-zero top padding — the
+/// Haier MatrixTV among them), which silently disabled every TV focus
+/// treatment gated on it while leanback-gated traversal kept working.
+void configureLeanbackDevice({required bool isTv}) {
+  _leanbackDevice = isTv;
+}
+
 class ResponsiveBreakpoints {
   // Common standard breakpoints
   static const double tabletBreakpoint = 600;
@@ -262,6 +274,7 @@ extension ResponsiveContext on BuildContext {
   bool get isHandsetLandscape => ResponsiveBreakpoints.isHandsetLandscape(this);
   bool get isDesktopLandscape => ResponsiveBreakpoints.isDesktopLandscape(this);
   bool get isTv =>
+      _leanbackDevice ||
       MediaQuery.maybeNavigationModeOf(this) == NavigationMode.directional ||
       (Platform.isAndroid &&
           MediaQuery.of(this).size.aspectRatio > 1.0 &&

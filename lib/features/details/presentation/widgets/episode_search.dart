@@ -180,6 +180,7 @@ class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
         if (!didPop) _close(restoreLauncherFocus: true);
       },
       child: AppleLiquidGlassSurface(
+          clipBehavior: Clip.none,
         borderRadius: BorderRadius.circular(height / 2),
         // No blur: this control sits below the artwork, on the page's own flat
         // background, where a blur costs a per-frame layer and returns a
