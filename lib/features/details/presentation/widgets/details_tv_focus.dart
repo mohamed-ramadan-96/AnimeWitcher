@@ -48,18 +48,11 @@ class DetailsTvFocusRing extends ConsumerStatefulWidget {
     required this.borderRadius,
     this.ringColor,
     this.scaleOnFocus = false,
-    this.hugChild = false,
     required this.child,
   });
 
   final BorderRadius borderRadius;
   final Color? ringColor;
-
-  /// Shrink the ring to the child's intrinsic size when the slot is wider
-  /// than the visible control (the hero pills sit in reserved-width slots
-  /// and align to the start edge, so a slot-wide ring left empty space
-  /// inside it on the end side). TV only; off TV layout is untouched.
-  final bool hugChild;
 
   /// Grow the child slightly while focused (hero actions). A paint-only
   /// transform: layout and traversal rects do not move.
@@ -124,6 +117,15 @@ class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
     }
     final corner = widget.borderRadius.topLeft.x;
     final stack = Stack(
+        // Passthrough on TV: the child receives the slot's constraints
+        // directly, so a control in a tight/expanded slot fills it and
+        // the ring spans exactly the visible control. The default loose
+        // fit loosened tight slots, leaving the control intrinsic-sized
+        // at the start edge with empty slot space beside it — the ring
+        // then either spanned the empty space or, shrink-wrapped onto
+        // the control, turned that space into an uneven gap in the row.
+        // Slots are sized to their control instead (see the hero row).
+        fit: isTv ? StackFit.passthrough : StackFit.loose,
         clipBehavior: Clip.none,
         children: [
           child,
@@ -167,23 +169,8 @@ class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
       // Plain Stack + bordered boxes outside the child's bounds: no
       // painter, no clip, nothing that can cover or hide the child.
       // White outer line reads on dark glass/backdrop, black inner line
-      // reads on the yellow fill; both cannot vanish at once. The Stack
-      // loosens tight slot constraints, so the child keeps its intrinsic
-      // size at the start edge while the ring spans the whole slot;
-      // hugChild shrink-wraps the ring onto the visible control instead.
-      child: widget.hugChild && isTv
-          ? LayoutBuilder(
-              builder: (context, constraints) =>
-                  constraints.hasTightWidth || constraints.hasTightHeight
-                  ? Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: stack,
-                    )
-                  : stack,
-            )
-          : stack,
+      // reads on the yellow fill; both cannot vanish at once.
+      child: stack,
     );
   }
 }
@@ -505,58 +492,96 @@ class DetailsTvTraversalState extends State<DetailsTvTraversal> {
         }
         return;
       }
-      final rect = _nodeRect(stop.node);
-      if (rect == null) return;
-      final size = MediaQuery.sizeOf(context);
-      // Comfortably visible, not merely inside the screen rect: a stop
-      // whose top sits under the floating back bar (or a hair below the
-      // viewport edge) counted as "fully visible" before, so no scroll
-      // happened and the episodes header stayed clipped to a thin strip
-      // with its title eaten. Require real margin on both ends.
-      const topMargin = 88.0;
-      const bottomMargin = 32.0;
-      final comfortablyVisible =
-          rect.top >= topMargin &&
-          rect.bottom <= size.height - bottomMargin &&
-          rect.left >= 0 &&
-          rect.right <= size.width;
-      if (comfortablyVisible) return;
-      Scrollable.ensureVisible(
-        stop.node.context!,
-        alignment: 0.25,
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOutCubic,
-      ).then((_) {
-        // ensureVisible aligns within the nearest scrollable's viewport,
-        // which the floating chrome can still overlap. Verify against the
-        // screen and nudge the page scroll so the whole stop, ring
-        // included, clears the margins.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || stop.node.context == null) return;
-          final settled = _nodeRect(stop.node);
-          if (settled == null) return;
-          final controller = widget.scrollController;
-          if (!controller.hasClients) return;
-          final position = controller.position;
-          var delta = 0.0;
-          if (settled.top < topMargin) {
-            delta = settled.top - topMargin;
-          } else if (settled.bottom > size.height - bottomMargin &&
-              settled.height <= size.height - topMargin - bottomMargin) {
-            delta = settled.bottom - (size.height - bottomMargin);
-          }
-          if (delta.abs() < 1) return;
+      _ensureStopVisible(stop, attemptsLeft: 3);
+    });
+  }
+
+  /// Scrolls [stop] comfortably into view and keeps verifying until the
+  /// page settles. One check is not enough on this page: the stop can
+  /// pass the margin test mid-animation (a previous ensureVisible still
+  /// running, key repeat) and then be carried under the floating back
+  /// bar, and content above it can still change height as details land
+  /// (a one-line synopsis replacing the catalog's longer text shrinks
+  /// the hero story and lifts the episodes header with it). Re-check
+  /// after each settle while focus stays on the stop; a stop the viewer
+  /// has already left is never chased.
+  void _ensureStopVisible(_DetailsStop stop, {required int attemptsLeft}) {
+    if (!mounted || stop.node.context == null) return;
+    if (FocusManager.instance.primaryFocus != stop.node) return;
+    final rect = _nodeRect(stop.node);
+    if (rect == null) return;
+    final size = MediaQuery.sizeOf(context);
+    // Comfortably visible, not merely inside the screen rect: a stop
+    // whose top sits under the floating back bar (or a hair below the
+    // viewport edge) counted as "fully visible" before, so no scroll
+    // happened and the episodes header stayed clipped to a thin strip
+    // with its title eaten. Require real margin on both ends.
+    const topMargin = 88.0;
+    const bottomMargin = 32.0;
+    final comfortablyVisible =
+        rect.top >= topMargin &&
+        rect.bottom <= size.height - bottomMargin &&
+        rect.left >= 0 &&
+        rect.right <= size.width;
+    final controller = widget.scrollController;
+    final scrolling =
+        controller.hasClients &&
+        controller.position.isScrollingNotifier.value;
+    if (comfortablyVisible && !scrolling) return;
+    if (attemptsLeft <= 0) return;
+    void recheck() {
+      // Let the scroll (and any content-height change riding it) settle,
+      // then verify against the screen again.
+      Future<void>.delayed(const Duration(milliseconds: 190), () {
+        if (mounted) {
+          _ensureStopVisible(stop, attemptsLeft: attemptsLeft - 1);
+        }
+      });
+    }
+
+    if (comfortablyVisible) {
+      // Visible now, but the page is still moving under it.
+      recheck();
+      return;
+    }
+    Scrollable.ensureVisible(
+      stop.node.context!,
+      alignment: 0.25,
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOutCubic,
+    ).then((_) {
+      // ensureVisible aligns within the nearest scrollable's viewport,
+      // which the floating chrome can still overlap. Verify against the
+      // screen and nudge the page scroll so the whole stop, ring
+      // included, clears the margins.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || stop.node.context == null) return;
+        if (FocusManager.instance.primaryFocus != stop.node) return;
+        final settled = _nodeRect(stop.node);
+        if (settled == null) return;
+        if (!controller.hasClients) return;
+        final position = controller.position;
+        var delta = 0.0;
+        if (settled.top < topMargin) {
+          delta = settled.top - topMargin;
+        } else if (settled.bottom > size.height - bottomMargin &&
+            settled.height <= size.height - topMargin - bottomMargin) {
+          delta = settled.bottom - (size.height - bottomMargin);
+        }
+        if (delta.abs() >= 1) {
           final target = (position.pixels + delta).clamp(
             position.minScrollExtent,
             position.maxScrollExtent,
           );
-          if ((target - position.pixels).abs() < 1) return;
-          position.animateTo(
-            target,
-            duration: const Duration(milliseconds: 150),
-            curve: Curves.easeOutCubic,
-          );
-        });
+          if ((target - position.pixels).abs() >= 1) {
+            position.animateTo(
+              target,
+              duration: const Duration(milliseconds: 150),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        }
+        recheck();
       });
     });
   }

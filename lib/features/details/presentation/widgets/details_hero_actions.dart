@@ -30,7 +30,6 @@ SizedBox buildDetailsTopReportButton({
   dimension: 46,
   child: DetailsTvFocusRing(
     borderRadius: BorderRadius.circular(23),
-    hugChild: true,
     child: IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
@@ -124,12 +123,54 @@ class DetailsHeroActionRow extends StatelessWidget {
     super.key,
     required this.children,
     this.readablePrimaryLabels = const [],
+    this.evenSpacing = false,
+    this.primaryLabel,
   });
 
   final List<Widget> children;
 
   /// States that share one primary pill width. Empty retains compact ellipsis.
   final List<String> readablePrimaryLabels;
+
+  /// TV: one consistent gap between every control and a primary slot
+  /// sized to the label actually showing. The reserved-width slot (sized
+  /// for the longest membership label so the row does not jump when the
+  /// category changes) left empty space beside the shorter visible pill,
+  /// which read as a large, asymmetric gap before the icon buttons.
+  final bool evenSpacing;
+
+  /// The primary pill's current label, for [evenSpacing] slot sizing.
+  final String? primaryLabel;
+
+  /// The even-spacing row, or null when the width cannot hold it and the
+  /// caller should fall back to the compact sizing below.
+  Widget? _evenRow(BuildContext context, double width) {
+    final label = primaryLabel;
+    if (label == null || !width.isFinite) return null;
+    final count = children.length - 1;
+    const gap = 12.0;
+    // Readable pills measure exactly; the compact pill's chrome is
+    // padding 16x2 + icon 19 + gaps 8/4 + chevron 18 around its label.
+    final primaryWidth = readablePrimaryLabels.isNotEmpty
+        ? _membershipLabelWidth(context, label) +
+              _membershipWidthWithoutTrailing +
+              _membershipTrailingSpace
+        : _membershipLabelWidth(context, label) + 81;
+    final needed =
+        primaryWidth + count * (kDetailsHeroActionHeight + gap);
+    if (width < needed) return null;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: primaryWidth, child: children.first),
+        for (final action in children.skip(1)) ...[
+          const SizedBox(width: gap),
+          SizedBox(width: kDetailsHeroActionHeight, child: action),
+        ],
+      ],
+    );
+  }
 
   Widget _readableRow(BuildContext context, double width) {
     final fullLabelPrimaryWidth =
@@ -198,6 +239,10 @@ class DetailsHeroActionRow extends StatelessWidget {
       if (children.length == 1) return children.first;
       final count = children.length - 1;
       final width = constraints.maxWidth;
+      if (evenSpacing) {
+        final even = _evenRow(context, width);
+        if (even != null) return even;
+      }
       if (width.isFinite && readablePrimaryLabels.isNotEmpty) {
         return _readableRow(context, width);
       }
@@ -264,7 +309,6 @@ Widget buildDetailsHeroPrimaryPill({
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
         ringColor: Theme.of(context).colorScheme.onPrimary,
         scaleOnFocus: true,
-        hugChild: true,
         child: Material(
           key: materialKey,
           color: onTap != null
@@ -544,7 +588,6 @@ class DetailsHeroPill extends StatelessWidget {
         : DetailsTvFocusRing(
             borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
             scaleOnFocus: true,
-            hugChild: true,
             child: Material(
               color: Colors.transparent,
               borderRadius: BorderRadius.circular(
@@ -593,7 +636,6 @@ class DetailsHeroIconButton extends StatelessWidget {
       child: DetailsTvFocusRing(
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
         scaleOnFocus: true,
-        hugChild: true,
         child: AppleLiquidGlassSurface(
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
         interactive: onPressed != null,

@@ -76,7 +76,6 @@ class EpisodeSelectionDock extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                       ringColor: colors.onPrimary,
                       scaleOnFocus: true,
-                      hugChild: true,
                       child: FilledButton.icon(
                         style: FilledButton.styleFrom(
                           minimumSize: const Size.fromHeight(42),
@@ -100,7 +99,6 @@ class EpisodeSelectionDock extends StatelessWidget {
                       Expanded(
                         child: DetailsTvFocusRing(
                           borderRadius: BorderRadius.circular(12),
-                          hugChild: true,
                           child: buildBatchSelectionStateActionButton(
                             label: appText(
                               context,
@@ -117,7 +115,6 @@ class EpisodeSelectionDock extends StatelessWidget {
                       Expanded(
                         child: DetailsTvFocusRing(
                           borderRadius: BorderRadius.circular(12),
-                          hugChild: true,
                           child: buildBatchSelectionStateActionButton(
                             label: appText(
                               context,

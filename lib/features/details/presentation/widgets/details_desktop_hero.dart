@@ -48,6 +48,7 @@ class DetailsDesktopHero extends ConsumerWidget {
     this.manga = false,
     this.showPoster = false,
     this.compact = false,
+    this.tv = false,
     this.scrollController,
     // Kept for backwards compatibility with callers that still pass it,
     // but it's no longer used now that [DetailsActionButtons] is removed
@@ -116,6 +117,15 @@ class DetailsDesktopHero extends ConsumerWidget {
   /// name, the actions and the story, then everything else — at a phone's
   /// size, with narrow margins and a smaller poster and title.
   final bool compact;
+
+  /// Android TV: the artwork run-on below the hero block is shortened so
+  /// it cannot reach the episodes header. With a one-line synopsis the
+  /// header sits ~150dp below the hero block, inside the desktop 200dp
+  /// run-on, and its top (title included) was eaten by the fading
+  /// artwork/scrim — only a yellow strip of the focused header showed.
+  /// A long synopsis pushed the header below the run-on, which is why
+  /// only short-synopsis titles showed it.
+  final bool tv;
 
   /// Optional page scroll controller. The anime details page supplies one
   /// so its TV traversal can order rows by content position and reveal
@@ -214,6 +224,8 @@ class DetailsDesktopHero extends ConsumerWidget {
             ? 0.0
             : compact
             ? 150.0
+            : tv
+            ? 44.0
             : 200.0;
 
         final artworkMalId = displayItem.artworkLookupMalId;

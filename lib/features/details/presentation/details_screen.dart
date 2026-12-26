@@ -366,7 +366,18 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
             ref.read(witanimeLibraryServiceProvider).isItemPending(item.url)) ||
         (item.provider == Anime3rbProvider.id &&
             ref.read(anime3rbLibraryServiceProvider).isItemPending(item.url));
+    final isTv = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv ?? false,
+      ),
+    );
+    final membershipLabel = category == null
+        ? addToList
+        : '${menu.labelFor(context, category)}${pending ? appText(context, english: ' · Pending', arabic: ' · معلّق') : ''}';
     final actions = DetailsHeroActionRow(
+      // TV: even 12dp gaps, primary slot sized to the showing label.
+      evenSpacing: isTv,
+      primaryLabel: membershipLabel,
       readablePrimaryLabels: readableMembership
           ? [
               addToList,
@@ -378,9 +389,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
       children: [
         DetailsHeroLibraryMenu(
           readableLabel: readableMembership,
-          label: category == null
-              ? addToList
-              : '${menu.labelFor(context, category)}${pending ? appText(context, english: ' · Pending', arabic: ' · معلّق') : ''}',
+          label: membershipLabel,
           icon: category == null
               ? Icons.bookmark_border_rounded
               : menu.iconFor(category),
@@ -460,20 +469,16 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
     // handlePlayPress the episode cards use, and enables once the
     // episode catalog lands; the TV-expanded episodes section below is
     // what requests that catalog. Phones and desktops keep the row as is.
-    final isTv = ref.watch(
-      deviceProfileProvider.select(
-        (state) => state.asData?.value.isTv ?? false,
-      ),
-    );
     if (!isTv) return actions;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Fixed width: the pill's label is flexible text, which needs a
-        // bounded width outside the action row's own sizing, and a
-        // resume label ellipsizes rather than pushing the row apart.
-        SizedBox(
-          width: 260,
+        // Intrinsic width capped at 260: a fixed 260 slot left empty
+        // space beside the shorter visible pill, which read as a large
+        // gap before Add to list. The cap still ellipsizes a long
+        // resume label rather than pushing the row apart.
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 260),
           child: DetailsHeroPlayPill(
             item: item,
             details: item,
@@ -1128,6 +1133,11 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen>
       body: DetailsDesktopHero(
         scrollController: _pageScrollController,
         compact: !isLarge,
+        tv: ref.watch(
+          deviceProfileProvider.select(
+            (state) => state.asData?.value.isTv ?? false,
+          ),
+        ),
         showPoster:
             !isLarge ||
             (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows),
