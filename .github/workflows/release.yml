@@ -186,36 +186,44 @@ jobs:
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
         run: python3 scripts/android_release_signing.py prepare
 
-      # One APK that installs on any device. The per-ABI splits only saved a
-      # download at the cost of making the reader pick their own CPU, and the
-      # debug build was never the one to hand anybody.
-      - name: Build Universal APK
+      # Two per-ABI APKs instead of one universal: arm64 for phones,
+      # armeabi-v7a for 32-bit Android TVs. The universal APK also carried
+      # x86_64 native libs nobody here uses, tripling the size.
+      - name: Build per-ABI APKs
         env:
           ANIMEWITCHER_REQUIRE_ANDROID_RELEASE_SIGNING: '1'
-        run: flutter build apk --release --dart-define-from-file=dart-defines.json
+        run: >-
+          flutter build apk --release --split-per-abi
+          --target-platform android-arm,android-arm64
+          --dart-define-from-file=dart-defines.json
 
       - name: Remove local signing files
         if: ${{ always() }}
         run: rm -f -- android/key.properties android/app/release.jks
 
-      - name: Verify and stage APK
+      - name: Verify and stage APKs
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          APK=build/app/outputs/flutter-apk/app-release.apk
+          mkdir -p signed-android
           # Build Tools 37 prefixes signer certificate fields by scheme.
           # Pin the verifier's output contract independently of Gradle's SDK.
-          python3 scripts/android_release_signing.py verify "$APK" \
-            --android-build-tools "$ANDROID_HOME/build-tools/36.0.0"
-          mkdir -p signed-android
-          mv "$APK" "signed-android/animewitcher-android-universal-${RELEASE_VERSION}.apk"
+          for pair in "armeabi-v7a tv" "arm64-v8a phone"; do
+            set -- $pair
+            APK="build/app/outputs/flutter-apk/app-$1-release.apk"
+            test -s "$APK"
+            python3 scripts/android_release_signing.py verify "$APK" \
+              --android-build-tools "$ANDROID_HOME/build-tools/36.0.0"
+            mv "$APK" "signed-android/animewitcher-android-$2-${RELEASE_VERSION}.apk"
+          done
+          ls -la signed-android
 
       - name: Upload signed Android artifact
         uses: actions/upload-artifact@v4
         with:
-          name: android-signed-universal-${{ needs.version.outputs.version }}
-          path: signed-android/animewitcher-android-universal-${{ needs.version.outputs.version }}.apk
+          name: android-signed-${{ needs.version.outputs.version }}
+          path: signed-android/*.apk
           if-no-files-found: error
           overwrite: true
           compression-level: 0
@@ -229,12 +237,12 @@ jobs:
       - name: Download verified APK
         uses: actions/download-artifact@v4
         with:
-          name: android-signed-universal-${{ needs.version.outputs.version }}
+          name: android-signed-${{ needs.version.outputs.version }}
           path: signed-android
       - name: Require downloaded APK
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
-        run: test -s "signed-android/animewitcher-android-universal-${RELEASE_VERSION}.apk"
+        run: test -s "signed-android/animewitcher-android-phone-${RELEASE_VERSION}.apk" && test -s "signed-android/animewitcher-android-tv-${RELEASE_VERSION}.apk"
       - name: Upload Release Asset
         uses: ncipollo/release-action@v1
         with:
@@ -244,7 +252,7 @@ jobs:
           artifactErrorsFailBuild: true
           draft: true
           replacesArtifacts: true
-          artifacts: signed-android/animewitcher-android-universal-${{ needs.version.outputs.version }}.apk
+          artifacts: signed-android/*.apk
           omitBodyDuringUpdate: true
           omitNameDuringUpdate: true
           token: ${{ secrets.GITHUB_TOKEN }}
