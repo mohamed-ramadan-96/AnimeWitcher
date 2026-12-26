@@ -100,7 +100,7 @@ enum DetailsLibraryMenuPresentation {
 }
 
 /// The list pill used in the scrolling anime and manga detail heroes.
-class DetailsHeroLibraryMenu extends StatelessWidget {
+class DetailsHeroLibraryMenu extends StatefulWidget {
   const DetailsHeroLibraryMenu({
     super.key,
     required this.label,
@@ -123,7 +123,38 @@ class DetailsHeroLibraryMenu extends StatelessWidget {
   final bool readableLabel;
 
   @override
+  State<DetailsHeroLibraryMenu> createState() =>
+      _DetailsHeroLibraryMenuState();
+}
+
+class _DetailsHeroLibraryMenuState extends State<DetailsHeroLibraryMenu> {
+  final _focusNode = FocusNode();
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  /// Back/selection closes the popup route; without this, focus that
+  /// had moved onto a menu row is dropped and the remote starts over
+  /// from nowhere instead of back on the pill.
+  void _restorePillFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focusNode.context != null) _focusNode.requestFocus();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final label = widget.label;
+    final icon = widget.icon;
+    final selectedList = widget.selectedList;
+    final menuItems = widget.menuItems;
+    final onPick = widget.onPick;
+    final foregroundColor = widget.foregroundColor;
+    final fallbackColor = widget.fallbackColor;
+    final readableLabel = widget.readableLabel;
     final colors = Theme.of(context).colorScheme;
     // The pill inside has no tap of its own; the menu button owns focus,
     // and its default overlay is invisible over the glass fill. The ring
@@ -132,6 +163,7 @@ class DetailsHeroLibraryMenu extends StatelessWidget {
       borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
       scaleOnFocus: true,
       child: PopupMenuButton<String>(
+      focusNode: _focusNode,
       tooltip: appText(context, english: 'Choose list', arabic: 'اختر قائمة'),
       borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
       padding: EdgeInsets.zero,
@@ -142,15 +174,17 @@ class DetailsHeroLibraryMenu extends StatelessWidget {
       elevation: 0,
       shape: const RoundedRectangleBorder(),
       enabled: onPick != null,
-      onSelected: onPick,
+      onCanceled: _restorePillFocus,
+      onSelected: (value) {
+        _restorePillFocus();
+        onPick?.call(value);
+      },
       itemBuilder: (menuContext) {
         final items = menuItems();
         return [
-          PopupMenuItem<String>(
-            enabled: false,
-            padding: EdgeInsets.zero,
-            // The panel is one custom entry; land focus on its selected
-            // row instead of leaving it on the pill behind the menu.
+          // A custom entry, not a disabled PopupMenuItem, matching the
+          // sort menu: the panel owns its rows' focus landing.
+          _LibraryMenuEntry(
             child: PopupPanelFocus(
               preferredIndex: items.indexWhere(
                 (item) => item.value == selectedList,
@@ -185,6 +219,26 @@ class DetailsHeroLibraryMenu extends StatelessWidget {
       ),
     );
   }
+}
+
+class _LibraryMenuEntry extends PopupMenuEntry<String> {
+  const _LibraryMenuEntry({required this.child});
+
+  final Widget child;
+
+  @override
+  double get height => 48;
+
+  @override
+  bool represents(String? value) => false;
+
+  @override
+  State<_LibraryMenuEntry> createState() => _LibraryMenuEntryState();
+}
+
+class _LibraryMenuEntryState extends State<_LibraryMenuEntry> {
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class DetailsHeroFavoriteButton extends StatelessWidget {

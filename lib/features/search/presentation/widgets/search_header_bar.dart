@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../shared/widgets/apple_liquid_glass.dart';
 import '../../../../shared/widgets/app_search_field.dart';
+import '../../../../shared/widgets/tv_focus_ring.dart';
 import 'search_action_buttons.dart';
 import 'search_glass_surface.dart';
 import 'search_toolbar_field.dart';
@@ -96,7 +97,15 @@ class _SearchHeaderBarState extends ConsumerState<SearchHeaderBar> {
               textDirection: TextDirection.ltr,
               child: Row(
                 children: [
-                  Expanded(child: field),
+                  // The field's own focused border is borderless; on TV
+                  // the ring is how the viewer knows the caret is here.
+                  Expanded(
+                    child: TvFocusRing(
+                      focusNode: widget.searchFocusNode,
+                      borderRadius: BorderRadius.circular(99),
+                      child: field,
+                    ),
+                  ),
                   if (!isCompact && widget.voiceAction != null) ...[
                     const SizedBox(width: 4),
                     widget.voiceAction!,

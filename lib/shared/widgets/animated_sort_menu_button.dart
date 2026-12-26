@@ -17,6 +17,7 @@ class AnimatedSortMenuButton extends StatefulWidget {
     required this.icon,
     required this.systemImage,
     this.tintColor,
+    this.focusNode,
     this.size = 46,
     this.fallbackIcon = Icons.swap_vert_rounded,
   });
@@ -28,6 +29,10 @@ class AnimatedSortMenuButton extends StatefulWidget {
   final IconData icon;
   final String? systemImage;
   final Color? tintColor;
+
+  /// Owned by the caller when it walks the toolbar deterministically
+  /// (Search on TV); null keeps the menu button's internal node.
+  final FocusNode? focusNode;
   final double size;
   final IconData fallbackIcon;
 
@@ -92,6 +97,7 @@ class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
     );
 
     return PopupMenuButton<String>(
+      focusNode: widget.focusNode,
       enabled: widget.items.isNotEmpty,
       // Open with the current sort as the menu's focused entry so a D-pad
       // starts on the selected row instead of nowhere. The single custom

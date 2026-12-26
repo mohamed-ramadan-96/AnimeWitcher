@@ -40,6 +40,7 @@ import '../../../shared/widgets/multimedia_card.dart';
 import '../../../shared/widgets/apple_liquid_glass.dart';
 import '../../../shared/widgets/recoverable_network_state.dart';
 import '../../../shared/widgets/glass_dialog.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 import 'package:animewitcher/core/utils/localized_text.dart';
 
@@ -101,6 +102,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   // It only mounts once the device proves it has a recognizer, so a TV
   // without one never shows a dead button.
   final FocusNode _voiceButtonFocusNode = FocusNode();
+  // Sort (star) and filter icons: explicit nodes so the header row can
+  // be walked deterministically on TV instead of relying on geometric
+  // traversal out of a wide text field, which skipped them entirely.
+  final FocusNode _sortButtonFocusNode = FocusNode();
+  final FocusNode _filterButtonFocusNode = FocusNode();
   final _voiceAvailable = ValueNotifier<bool>(false);
   final _voiceBusy = ValueNotifier<bool>(false);
   bool _voiceCheckStarted = false;
@@ -174,26 +180,33 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             _requestFirstResultFocus()) {
           return KeyEventResult.handled;
         }
+        // Right past the clear button continues the header row
+        // (mic → sort → filter) instead of dying inside the field.
+        if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+            _isTvNow &&
+            _focusToolbarActions()) {
+          return KeyEventResult.handled;
+        }
       }
       return KeyEventResult.ignored;
     };
 
-    // Mic traversal: Left retraces to the field, Down follows the same
-    // path Down-from-field takes (instant tabs, chips, recents, first
-    // result). Right is left to directional traversal, which finds the
-    // sort/filter actions beside it.
-    _voiceButtonFocusNode.onKeyEvent = (_, event) {
-      if (event is! KeyDownEvent) return KeyEventResult.ignored;
-      if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-        _requestSearchFocus();
-        return KeyEventResult.handled;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-          _requestFirstResultFocus()) {
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    };
+    // Header-row traversal on TV is deterministic, in physical order:
+    // field → mic → sort (star) → filter. Left/Right walk it one stop
+    // at a time and clamp at the ends; Down from any stop follows the
+    // same path Down-from-field takes (instant tabs, chips, recents,
+    // first result); Up stays in the row. Geometric traversal from the
+    // wide field skipped the small glass icons, which is why the star
+    // and filter could not be reached at all.
+    _voiceButtonFocusNode.onKeyEvent = _headerKeyHandler(
+      _voiceButtonFocusNode,
+    );
+    _sortButtonFocusNode.onKeyEvent = _headerKeyHandler(
+      _sortButtonFocusNode,
+    );
+    _filterButtonFocusNode.onKeyEvent = _headerKeyHandler(
+      _filterButtonFocusNode,
+    );
 
     // Up from the first result/suggestion retraces the Down path: through
     // the filter chips / instant tab row when they are on screen, else
@@ -231,10 +244,61 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     return true;
   }
 
-  /// The sort/filter actions sit to the field's physical right in both
-  /// toolbar layouts; directional traversal finds the first of them.
-  bool _focusToolbarActions() =>
-      _focusNode.focusInDirection(TraversalDirection.right);
+  bool get _isTvNow =>
+      (ref.read(deviceProfileProvider).asData?.value.isTv ?? false) ||
+      context.isTv;
+
+  /// Header stops in physical left-to-right order, mounted ones only.
+  List<FocusNode> get _headerStops => [
+    _focusNode,
+    if (_voiceButtonFocusNode.context != null) _voiceButtonFocusNode,
+    if (_sortButtonFocusNode.context != null) _sortButtonFocusNode,
+    if (_filterButtonFocusNode.context != null) _filterButtonFocusNode,
+  ];
+
+  KeyEventResult Function(FocusNode, KeyEvent) _headerKeyHandler(
+    FocusNode node,
+  ) =>
+      (_, event) {
+        // Key repeats included: holding an arrow must keep walking the
+        // row, not fall through to geometric traversal mid-hold.
+        if (!_isTvNow || event is KeyUpEvent) {
+          return KeyEventResult.ignored;
+        }
+        final stops = _headerStops;
+        final index = stops.indexOf(node);
+        switch (event.logicalKey) {
+          case LogicalKeyboardKey.arrowRight:
+            if (index >= 0 && index < stops.length - 1) {
+              stops[index + 1].requestFocus();
+            }
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.arrowLeft:
+            if (index > 0) stops[index - 1].requestFocus();
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.arrowDown:
+            _requestFirstResultFocus();
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.arrowUp:
+            return KeyEventResult.handled;
+          default:
+            return KeyEventResult.ignored;
+        }
+      };
+
+  /// First header action right of the field: mic when present, else
+  /// sort, else filter. Deterministic — geometric traversal from the
+  /// field's wide rect skipped these small icons on TV.
+  bool _focusToolbarActions() {
+    for (final node in [
+      _voiceButtonFocusNode,
+      _sortButtonFocusNode,
+      _filterButtonFocusNode,
+    ]) {
+      if (_focusIfMounted(node)) return true;
+    }
+    return false;
+  }
 
   bool get _rtlQuery =>
       searchTextDirection(
@@ -330,6 +394,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _firstFilterChipFocusNode.dispose();
     _instantFirstTabFocusNode.dispose();
     _voiceButtonFocusNode.dispose();
+    _sortButtonFocusNode.dispose();
+    _filterButtonFocusNode.dispose();
     _voiceAvailable.dispose();
     _voiceBusy.dispose();
     super.dispose();
@@ -775,7 +841,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         filterCount: domainCapabilities.showFilter ? filters.count : 0,
         showSort: domainCapabilities.showSort,
       );
-      return Scaffold(
+      // TV entry focus lands on the search field itself: without it,
+      // opening the tab left focus on the dock and Up wandered the
+      // results grid, so even the field was hard to reach.
+      return TvEntryFocus(
+        enabled: isTv,
+        preferredFocusNode: _focusNode,
+        child: Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
         body: Stack(
           children: [
@@ -829,12 +901,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
               ),
             ),
-            Positioned(
-              top: MediaQuery.viewPaddingOf(context).top + 8,
-              left: 12,
-              child: const AppSideMenuButton(),
-            ),
+            // On TV the dock already carries the menu; a second page
+            // button only steals Up/Left from the header row.
+            if (!isTv)
+              Positioned(
+                top: MediaQuery.viewPaddingOf(context).top + 8,
+                left: 12,
+                child: const AppSideMenuButton(),
+              ),
           ],
+        ),
         ),
       );
     }
@@ -873,6 +949,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     required bool showSort,
     bool isolateSortInk = false,
   }) => SearchActionButtons(
+    sortFocusNode: _sortButtonFocusNode,
+    filterFocusNode: _filterButtonFocusNode,
     isolateSortInk: isolateSortInk,
     showSort: showSort,
     // The filter sheet also picks the category, so it is always there.

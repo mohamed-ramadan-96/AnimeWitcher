@@ -15,12 +15,23 @@ import 'package:flutter/material.dart';
 /// Only enable this on TV ([enabled]); on touch devices it is inert and
 /// the child behaves exactly as before.
 class TvEntryFocus extends StatefulWidget {
-  const TvEntryFocus({super.key, required this.enabled, required this.child});
+  const TvEntryFocus({
+    super.key,
+    required this.enabled,
+    this.preferredFocusNode,
+    required this.child,
+  });
 
   /// Whether entry focus applies at all (Android TV). Flipping this to
   /// true while visible also triggers the entry focus, since the device
   /// profile that reports TV may resolve after the screen mounts.
   final bool enabled;
+
+  /// Landing spot when the first focusable descendant is not the right
+  /// one (Search: the body cards mount before the header field in the
+  /// overlay stack, but the field is where a viewer starts). Falls back
+  /// to the first descendant when unmounted or unfocusable.
+  final FocusNode? preferredFocusNode;
   final Widget child;
 
   @override
@@ -65,6 +76,13 @@ class _TvEntryFocusState extends State<TvEntryFocus> {
       if (ModalRoute.of(context)?.isCurrent == false) return;
       final primary = FocusManager.instance.primaryFocus;
       if (primary != null && _node.descendants.contains(primary)) return;
+      final preferred = widget.preferredFocusNode;
+      if (preferred != null &&
+          preferred.context != null &&
+          preferred.canRequestFocus) {
+        preferred.requestFocus();
+        return;
+      }
       for (final descendant in _node.descendants) {
         if (descendant.canRequestFocus && !descendant.skipTraversal) {
           descendant.requestFocus();

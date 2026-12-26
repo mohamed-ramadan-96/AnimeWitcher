@@ -6,6 +6,7 @@ import 'search_glass_surface.dart';
 
 import '../../../../shared/widgets/apple_liquid_glass.dart';
 import '../../../../shared/widgets/animated_sort_menu_button.dart';
+import '../../../../shared/widgets/tv_focus_ring.dart';
 
 /// Ink for the toolbar actions (sort/filter/mic) on the glass surface.
 Color searchActionInk(ColorScheme colors, [Color? tint]) {
@@ -37,6 +38,8 @@ class SearchActionButtons extends StatefulWidget {
     this.filterLoading,
     this.height = SearchGlassSurface.height,
     this.tintColor,
+    this.sortFocusNode,
+    this.filterFocusNode,
   });
 
   final String sortValue;
@@ -58,6 +61,13 @@ class SearchActionButtons extends StatefulWidget {
   final ValueListenable<bool>? filterLoading;
   final double height;
   final Color? tintColor;
+
+  /// Owned by the search screen, which walks the header row
+  /// deterministically on TV (field → mic → sort → filter). Without
+  /// explicit nodes the small glass icons were left to geometric
+  /// traversal from a wide text field and the remote skipped them.
+  final FocusNode? sortFocusNode;
+  final FocusNode? filterFocusNode;
 
   /// Visible square tap targets. The search category is picked in the
   /// filter sheet, so hidden actions give their width back to search.
@@ -83,8 +93,17 @@ class _SearchActionButtonsState extends State<SearchActionButtons> {
       visibleControls: visibleControls,
     );
 
+    Widget ringed(FocusNode? node, Widget child) => node == null
+        ? child
+        : TvFocusRing(
+            focusNode: node,
+            borderRadius: BorderRadius.circular(height / 2),
+            child: child,
+          );
+
     Widget sortButton() {
       final button = AnimatedSortMenuButton(
+        focusNode: widget.sortFocusNode,
         tooltip: widget.sortTooltip,
         selectedValue: widget.sortValue,
         items: widget.sortItems,
@@ -94,7 +113,7 @@ class _SearchActionButtonsState extends State<SearchActionButtons> {
         tintColor: tint,
         size: height,
       );
-      if (!widget.isolateSortInk) return button;
+      if (!widget.isolateSortInk) return ringed(widget.sortFocusNode, button);
       return RepaintBoundary(
         child: Material(
           type: MaterialType.transparency,
@@ -107,14 +126,18 @@ class _SearchActionButtonsState extends State<SearchActionButtons> {
     final loading = widget.filterLoading;
     // Scope the request spinner to its button; the sort control, query
     // field and committed grid have no dependency on option loading.
-    Widget filterButton(bool busy) => _ActionIcon(
-      tooltip: widget.filterTooltip,
-      icon: Icons.tune_rounded,
-      color: tint,
-      size: height,
-      onPressed: busy ? null : widget.onFilterPressed,
-      isLoading: busy,
-      badgeCount: widget.filterCount,
+    Widget filterButton(bool busy) => ringed(
+      widget.filterFocusNode,
+      _ActionIcon(
+        focusNode: widget.filterFocusNode,
+        tooltip: widget.filterTooltip,
+        icon: Icons.tune_rounded,
+        color: tint,
+        size: height,
+        onPressed: busy ? null : widget.onFilterPressed,
+        isLoading: busy,
+        badgeCount: widget.filterCount,
+      ),
     );
 
     // AppBar leading slots impose a 48/56pt minimum height. Keep the slot's
@@ -152,6 +175,7 @@ class _SearchActionButtonsState extends State<SearchActionButtons> {
 
 class _ActionIcon extends StatelessWidget {
   const _ActionIcon({
+    this.focusNode,
     required this.tooltip,
     required this.icon,
     required this.color,
@@ -161,6 +185,7 @@ class _ActionIcon extends StatelessWidget {
     this.badgeCount = 0,
   });
 
+  final FocusNode? focusNode;
   final String tooltip;
   final IconData icon;
   final Color color;
@@ -199,6 +224,10 @@ class _ActionIcon extends StatelessWidget {
         child: AbsorbPointer(
           absorbing: isLoading,
           child: InkWell(
+            focusNode: focusNode,
+            // The TV ring is the focus cue; suppress the faint overlay
+            // so the two do not double up.
+            focusColor: focusNode == null ? null : Colors.transparent,
             // Keep the whole square, including RTL AppBar corners, tappable.
             // InkWell also exposes Tab/Enter activation and visible focus.
             borderRadius: BorderRadius.circular(size / 2),

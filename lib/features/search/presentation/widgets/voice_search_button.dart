@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:animewitcher/core/utils/localized_text.dart';
 
 import 'search_action_buttons.dart';
+import '../../../../shared/widgets/tv_focus_ring.dart';
 import 'search_glass_surface.dart';
 
 /// TV voice-search mic, sized and surfaced like the sort/filter actions
-/// beside it. The focus ring mirrors [SearchGlassSurface]'s focused
-/// border (2dp accent) so the remote's position reads across the room;
-/// the InkWell focus overlay is suppressed to avoid a double ring.
+/// beside it. Focus carries the same double-outline ring as the rest of
+/// the header row; the InkWell focus overlay is suppressed so the two
+/// do not double up.
 class VoiceSearchButton extends StatelessWidget {
   const VoiceSearchButton({
     super.key,
@@ -47,42 +48,35 @@ class VoiceSearchButton extends StatelessWidget {
               )
             : null,
         onTap: onPressed,
-        child: ListenableBuilder(
-          listenable: focusNode,
-          builder: (context, _) {
-            final focused = focusNode.hasFocus;
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              width: SearchGlassSurface.height,
-              height: SearchGlassSurface.height,
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerHighest.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: focused ? colors.primary : Colors.transparent,
-                  width: 2,
-                ),
+        child: TvFocusRing(
+          focusNode: focusNode,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            width: SearchGlassSurface.height,
+            height: SearchGlassSurface.height,
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: InkWell(
+              focusNode: focusNode,
+              borderRadius: BorderRadius.circular(14),
+              excludeFromSemantics: true,
+              focusColor: Colors.transparent,
+              onTap: onPressed,
+              child: Center(
+                child: busy
+                    ? SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: tint,
+                        ),
+                      )
+                    : Icon(Icons.mic_rounded, size: 22, color: tint),
               ),
-              child: InkWell(
-                focusNode: focusNode,
-                borderRadius: BorderRadius.circular(14),
-                excludeFromSemantics: true,
-                focusColor: Colors.transparent,
-                onTap: onPressed,
-                child: Center(
-                  child: busy
-                      ? SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: tint,
-                          ),
-                        )
-                      : Icon(Icons.mic_rounded, size: 22, color: tint),
-                ),
-              ),
-            );
-          },
+            ),
+          ),
         ),
       ),
     );

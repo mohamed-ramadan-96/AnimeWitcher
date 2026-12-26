@@ -148,25 +148,38 @@ class DetailsHeroActionRow extends StatelessWidget {
     final label = primaryLabel;
     if (label == null || !width.isFinite) return null;
     final count = children.length - 1;
-    const gap = 12.0;
     // Readable pills measure exactly; the compact pill's chrome is
     // padding 16x2 + icon 19 + gaps 8/4 + chevron 18 around its label.
-    final primaryWidth = readablePrimaryLabels.isNotEmpty
-        ? _membershipLabelWidth(context, label) +
-              _membershipWidthWithoutTrailing +
-              _membershipTrailingSpace
-        : _membershipLabelWidth(context, label) + 81;
-    final needed =
-        primaryWidth + count * (kDetailsHeroActionHeight + gap);
-    if (width < needed) return null;
+    // The +8 slack covers Arabic shaping measuring a hair under the
+    // rendered advance: without it «أضف لقائمة» ellipsized on TV even
+    // though the slot looked wide enough on paper.
+    final primaryWidth =
+        (readablePrimaryLabels.isNotEmpty
+            ? _membershipLabelWidth(context, label) +
+                  _membershipWidthWithoutTrailing +
+                  _membershipTrailingSpace
+            : _membershipLabelWidth(context, label) + 81) +
+        8;
+    // Never fall back to the squeezing rows for want of a few dp: that
+    // fallback is what truncated the label. Compress the gaps first,
+    // then the icon slots, and only as a last resort let the pill take
+    // whatever remains after minimum icon targets.
+    var gap = 12.0;
+    var iconWidth = kDetailsHeroActionHeight;
+    if (width < primaryWidth + count * (iconWidth + gap)) gap = 8.0;
+    if (width < primaryWidth + count * (iconWidth + gap)) iconWidth = 44.0;
+    final pillWidth = width >= primaryWidth + count * (iconWidth + gap)
+        ? primaryWidth
+        : math.max(96.0, width - count * (iconWidth + gap));
+    if (width < 96 + count * (44 + gap)) return null;
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: primaryWidth, child: children.first),
+        SizedBox(width: pillWidth, child: children.first),
         for (final action in children.skip(1)) ...[
-          const SizedBox(width: gap),
-          SizedBox(width: kDetailsHeroActionHeight, child: action),
+          SizedBox(width: gap),
+          SizedBox(width: iconWidth, child: action),
         ],
       ],
     );

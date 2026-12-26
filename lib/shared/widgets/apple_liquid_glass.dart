@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
 import 'package:flutter/services.dart';
 
+import '../../core/utils/responsive_breakpoints.dart';
 import 'app_back_button.dart';
 
 const _appleLiquidGlassViewType = 'com.animewitcher.app/liquid_glass';
@@ -829,9 +830,10 @@ class AppleLiquidGlassToolbarButton extends StatelessWidget {
           elevation: 0,
           shape: const RoundedRectangleBorder(),
           itemBuilder: (menuContext) => [
-            PopupMenuItem<String>(
-              enabled: false,
-              padding: EdgeInsets.zero,
+            _BlurredMenuEntry(
+              preferredIndex: menuItems.indexWhere(
+                (item) => item.value == selectedMenuValue,
+              ),
               child: BlurredMenuPanel(
                 items: menuItems,
                 selectedValue: selectedMenuValue ?? '',
@@ -1527,9 +1529,10 @@ class _AppleNativeMenuButtonState extends State<AppleNativeMenuButton> {
         onOpened: widget.onMenuOpened,
         onCanceled: widget.onMenuClosed,
         itemBuilder: (menuContext) => [
-          PopupMenuItem<String>(
-            enabled: false,
-            padding: EdgeInsets.zero,
+          _BlurredMenuEntry(
+            preferredIndex: widget.items.indexWhere(
+              (item) => item.value == widget.selectedValue,
+            ),
             child: BlurredMenuPanel(
               items: widget.items,
               selectedValue: widget.selectedValue ?? '',
@@ -1730,6 +1733,66 @@ class _AppleSearchGlassActionsState extends State<AppleSearchGlassActions> {
 /// for anchoring and dismissal while this draws what is actually seen. It is
 /// carried as a single popup entry, with its rows reporting individual
 /// selections through [onPick].
+/// Carrier for a [BlurredMenuPanel] inside a popup route.
+///
+/// Replaces the disabled PopupMenuItem carrier, which gave the panel
+/// no focus landing of its own. This entry lands focus on the selected
+/// (or first) row when the menu opens.
+class _BlurredMenuEntry extends PopupMenuEntry<String> {
+  const _BlurredMenuEntry({required this.preferredIndex, required this.child});
+
+  final int preferredIndex;
+  final Widget child;
+
+  @override
+  double get height => 48;
+
+  @override
+  bool represents(String? value) => false;
+
+  @override
+  State<_BlurredMenuEntry> createState() => _BlurredMenuEntryState();
+}
+
+class _BlurredMenuEntryState extends State<_BlurredMenuEntry> {
+  final _node = FocusNode(
+    debugLabel: 'Blurred menu entry focus',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final rows = _node.descendants
+          .where((node) => node.canRequestFocus && !node.skipTraversal)
+          .toList();
+      if (rows.isEmpty) return;
+      final primary = FocusManager.instance.primaryFocus;
+      if (primary != null && rows.contains(primary)) return;
+      final index = widget.preferredIndex;
+      rows[index >= 0 && index < rows.length ? index : 0].requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: _node,
+    canRequestFocus: false,
+    skipTraversal: true,
+    includeSemantics: false,
+    child: widget.child,
+  );
+}
+
 class BlurredMenuPanel extends StatelessWidget {
   const BlurredMenuPanel({
     super.key,
@@ -1820,7 +1883,7 @@ class BlurredMenuPanel extends StatelessWidget {
   }
 }
 
-class _MenuRow extends StatelessWidget {
+class _MenuRow extends StatefulWidget {
   const _MenuRow({
     required this.item,
     required this.selected,
@@ -1840,7 +1903,21 @@ class _MenuRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_MenuRow> createState() => _MenuRowState();
+}
+
+class _MenuRowState extends State<_MenuRow> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
+    final selected = widget.selected;
+    final tint = widget.tint;
+    final readable = widget.readable;
+    final fallbackIcon = widget.fallbackIcon;
+    final leadingBuilder = widget.leadingBuilder;
+    final onTap = widget.onTap;
     final scheme = Theme.of(context).colorScheme;
     final selectedInk = readable && scheme.brightness == Brightness.light
         ? scheme.onPrimaryFixedVariant
@@ -1855,13 +1932,29 @@ class _MenuRow extends StatelessWidget {
         : tint;
     final labelColor = item.destructive || selected || readable ? color : null;
 
+    // On TV the default focus overlay (accent at low alpha over a
+    // translucent panel) was invisible from the couch: the viewer
+    // could not tell which row the remote was on. Focused rows get a
+    // strong fill plus an accent border, distinct from the selected
+    // row's softer fill. Phone/desktop keep the existing look.
+    final tvFocused = _focused && context.isTv;
     final row = InkWell(
       onTap: onTap,
+      onFocusChange: (focused) {
+        if (focused != _focused) setState(() => _focused = focused);
+      },
+      focusColor: tvFocused ? Colors.transparent : null,
       child: Container(
         constraints: readable ? const BoxConstraints(minHeight: 44) : null,
         margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        decoration: selected
+        decoration: tvFocused
+            ? BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.38),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: scheme.primary, width: 2),
+              )
+            : selected
             ? BoxDecoration(
                 color: scheme.primary.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(10),
