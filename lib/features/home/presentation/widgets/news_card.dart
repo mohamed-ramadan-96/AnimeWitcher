@@ -11,6 +11,7 @@ import '../../../../core/domain/entity/multimedia_item.dart';
 import '../../../../core/utils/artwork_quality.dart';
 import '../../../../core/utils/catalog_text_direction.dart';
 import '../../../../core/utils/image_utils.dart';
+import '../../../../core/utils/responsive_breakpoints.dart';
 import '../../../../core/account/animewitcher_comment_models.dart';
 import '../../../comments/presentation/animewitcher_comments_screen.dart';
 import '../../../../shared/widgets/card_flight.dart';
