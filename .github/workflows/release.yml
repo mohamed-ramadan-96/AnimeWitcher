@@ -4,10 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       android_artifact_only:
-        description: 'Build signed Android APK as an Actions artifact only (main; ignores other inputs)'
+        description: 'Build signed Android APK(s) as an Actions artifact only (main)'
         required: true
         default: false
         type: boolean
+      android_target:
+        description: 'Android APK to build: both, phone (arm64) only, or tv (armeabi-v7a) only'
+        required: true
+        default: both
+        type: choice
+        options: [both, phone, tv]
       publish_after_build:
         description: 'Publish after builds pass (false leaves a draft for review)'
         required: true
@@ -192,10 +198,16 @@ jobs:
       - name: Build per-ABI APKs
         env:
           ANIMEWITCHER_REQUIRE_ANDROID_RELEASE_SIGNING: '1'
-        run: >-
-          flutter build apk --release --split-per-abi
-          --target-platform android-arm,android-arm64
-          --dart-define-from-file=dart-defines.json
+          ANDROID_TARGET: ${{ inputs.android_target || 'both' }}
+        run: |
+          case "$ANDROID_TARGET" in
+            phone) PLATFORMS=android-arm64 ;;
+            tv) PLATFORMS=android-arm ;;
+            *) PLATFORMS=android-arm,android-arm64 ;;
+          esac
+          flutter build apk --release --split-per-abi \
+            --target-platform "$PLATFORMS" \
+            --dart-define-from-file=dart-defines.json
 
       - name: Remove local signing files
         if: ${{ always() }}
@@ -204,18 +216,24 @@ jobs:
       - name: Verify and stage APKs
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
+          ANDROID_TARGET: ${{ inputs.android_target || 'both' }}
         run: |
           set -euo pipefail
           mkdir -p signed-android
+          case "$ANDROID_TARGET" in
+            phone) PAIRS="arm64-v8a phone" ;;
+            tv) PAIRS="armeabi-v7a tv" ;;
+            *) PAIRS="armeabi-v7a tv
+          arm64-v8a phone" ;;
+          esac
           # Build Tools 37 prefixes signer certificate fields by scheme.
           # Pin the verifier's output contract independently of Gradle's SDK.
-          for pair in "armeabi-v7a tv" "arm64-v8a phone"; do
-            set -- $pair
-            APK="build/app/outputs/flutter-apk/app-$1-release.apk"
+          echo "$PAIRS" | while read -r abi name; do
+            APK="build/app/outputs/flutter-apk/app-$abi-release.apk"
             test -s "$APK"
             python3 scripts/android_release_signing.py verify "$APK" \
               --android-build-tools "$ANDROID_HOME/build-tools/36.0.0"
-            mv "$APK" "signed-android/animewitcher-android-$2-${RELEASE_VERSION}.apk"
+            mv "$APK" "signed-android/animewitcher-android-$name-${RELEASE_VERSION}.apk"
           done
           ls -la signed-android
 
@@ -242,7 +260,13 @@ jobs:
       - name: Require downloaded APK
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
-        run: test -s "signed-android/animewitcher-android-phone-${RELEASE_VERSION}.apk" && test -s "signed-android/animewitcher-android-tv-${RELEASE_VERSION}.apk"
+          ANDROID_TARGET: ${{ inputs.android_target || 'both' }}
+        run: |
+          case "$ANDROID_TARGET" in
+            phone) test -s "signed-android/animewitcher-android-phone-${RELEASE_VERSION}.apk" ;;
+            tv) test -s "signed-android/animewitcher-android-tv-${RELEASE_VERSION}.apk" ;;
+            *) test -s "signed-android/animewitcher-android-phone-${RELEASE_VERSION}.apk" && test -s "signed-android/animewitcher-android-tv-${RELEASE_VERSION}.apk" ;;
+          esac
       - name: Upload Release Asset
         uses: ncipollo/release-action@v1
         with:
