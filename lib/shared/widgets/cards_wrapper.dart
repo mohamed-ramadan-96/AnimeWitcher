@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/widgets.dart' show PageScrollPosition;
 import 'package:flutter/services.dart';
 
 import '../../core/utils/responsive_breakpoints.dart';
@@ -155,7 +154,7 @@ class _CardsWrapperState extends State<CardsWrapper>
         // half a page. Skip horizontal scrolling then; vertical below
         // still runs, targeting the card itself.
         final hScroll = Scrollable.maybeOf(context, axis: Axis.horizontal);
-        final hIsPager = hScroll?.position is PageScrollPosition;
+        final hIsPager = hScroll?.widget.controller is PageController;
         if (!hIsPager) {
           hScroll?.position.ensureVisible(
             ro,
