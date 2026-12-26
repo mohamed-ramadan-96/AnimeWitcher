@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, KeyEventResult, LogicalKeyboardKey;
 
 import '../../../../core/storage/library_category.dart';
 import '../../../../core/utils/localized_text.dart';
@@ -128,7 +130,28 @@ class DetailsHeroLibraryMenu extends StatefulWidget {
 }
 
 class _DetailsHeroLibraryMenuState extends State<DetailsHeroLibraryMenu> {
+  // PopupMenuButton has no focusNode parameter, so this node lives on an
+  // outer Focus: it is the details traversal stop, the ring observes it,
+  // and OK/Enter opens the menu through the button's state. The inner
+  // button is ExcludeFocus'd so it never becomes a second stop; pointer
+  // taps still reach it.
   final _focusNode = FocusNode();
+  final _menuKey = GlobalKey<PopupMenuButtonState<String>>();
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || widget.onPick == null) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space) {
+      _menuKey.currentState?.showButtonMenu();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
 
   @override
   void dispose() {
@@ -162,8 +185,13 @@ class _DetailsHeroLibraryMenuState extends State<DetailsHeroLibraryMenu> {
     return DetailsTvFocusRing(
       borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
       scaleOnFocus: true,
-      child: PopupMenuButton<String>(
-      focusNode: _focusNode,
+      child: Focus(
+        focusNode: _focusNode,
+        canRequestFocus: onPick != null,
+        onKeyEvent: _onKey,
+        child: ExcludeFocus(
+          child: PopupMenuButton<String>(
+      key: _menuKey,
       tooltip: appText(context, english: 'Choose list', arabic: 'اختر قائمة'),
       borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
       padding: EdgeInsets.zero,
@@ -216,6 +244,8 @@ class _DetailsHeroLibraryMenuState extends State<DetailsHeroLibraryMenu> {
               : colors.primary,
         ),
       ),
+          ),
+        ),
       ),
     );
   }

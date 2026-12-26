@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, KeyEventResult, LogicalKeyboardKey;
 
 import 'apple_liquid_glass.dart';
 
@@ -42,6 +44,47 @@ class AnimatedSortMenuButton extends StatefulWidget {
 
 class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
   bool _menuOpen = false;
+
+  // PopupMenuButton has no focusNode parameter, so the traversal stop is
+  // an outer Focus (caller's node when given, e.g. Search's TV header
+  // walk) and OK/Enter opens the menu through its state. The inner
+  // button is ExcludeFocus'd so it never becomes a second stop; pointer
+  // taps still reach it.
+  final _menuKey = GlobalKey<PopupMenuButtonState<String>>();
+  final _ownFocusNode = FocusNode();
+  bool _openedViaFocus = false;
+
+  FocusNode get _focusNode => widget.focusNode ?? _ownFocusNode;
+
+  @override
+  void dispose() {
+    _ownFocusNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || widget.items.isEmpty) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space) {
+      _openedViaFocus = true;
+      _menuKey.currentState?.showButtonMenu();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _restoreFocus() {
+    if (!_openedViaFocus) return;
+    _openedViaFocus = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focusNode.context != null) _focusNode.requestFocus();
+    });
+  }
 
   void _setMenuOpen(bool open) {
     if (!mounted || _menuOpen == open) return;
@@ -96,8 +139,13 @@ class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
       child: _glyph(tint, icon: widget.icon, systemImage: widget.systemImage),
     );
 
-    return PopupMenuButton<String>(
-      focusNode: widget.focusNode,
+    return Focus(
+      focusNode: _focusNode,
+      canRequestFocus: widget.items.isNotEmpty,
+      onKeyEvent: _onKey,
+      child: ExcludeFocus(
+        child: PopupMenuButton<String>(
+      key: _menuKey,
       enabled: widget.items.isNotEmpty,
       // Open with the current sort as the menu's focused entry so a D-pad
       // starts on the selected row instead of nowhere. The single custom
@@ -118,9 +166,13 @@ class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
       elevation: 0,
       shape: const RoundedRectangleBorder(),
       onOpened: () => _setMenuOpen(true),
-      onCanceled: () => _setMenuOpen(false),
+      onCanceled: () {
+        _setMenuOpen(false);
+        _restoreFocus();
+      },
       onSelected: (value) {
         _setMenuOpen(false);
+        _restoreFocus();
         if (ModalRoute.of(context)?.isCurrent != false &&
             widget.items.any((item) => item.value == value)) {
           widget.onSelected(value);
@@ -191,6 +243,8 @@ class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
       child: SizedBox.square(
         dimension: widget.size,
         child: Center(child: animatedGlyph),
+      ),
+        ),
       ),
     );
   }
