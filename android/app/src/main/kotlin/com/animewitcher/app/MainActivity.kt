@@ -18,11 +18,26 @@ import android.view.View
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterShellArgs
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    // Impeller's SurfaceProducer external-texture path corrupts video
+    // presentation on Android TV sets with Mali GPUs (audio plays,
+    // picture is black with glitch bands). Disable Impeller only on
+    // leanback devices; phones keep it. Shell args are read before the
+    // engine starts, so this must be decided natively here.
+    @Suppress("DEPRECATION")
+    override fun getFlutterShellArgs(): FlutterShellArgs {
+        val args = super.getFlutterShellArgs()
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+            args.add("--enable-impeller=false")
+        }
+        return args
+    }
+
     private val CHANNEL = "com.animewitcher.app.player/pip"
     private val TV_CHANNEL = "com.animewitcher.app/tv_channel"
     private val PLAYER_CHANNEL = "com.animewitcher.app/external_player"

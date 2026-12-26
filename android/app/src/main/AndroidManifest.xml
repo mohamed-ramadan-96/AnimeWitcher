@@ -81,15 +81,17 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
-        <!-- Impeller disabled: on Android TV sets with Mali GPUs
-             (e.g. Haier MatrixTV EE, MT9676/Mali-G52) Impeller's
-             SurfaceProducer external-texture path corrupts video
-             presentation — audio plays, picture is black with glitch
-             bands at every quality, hardware decoding on or off,
-             and with surface resizing already skipped on TV. -->
+        <!-- Impeller stays enabled on phones. On Android TV it is
+             disabled at runtime in MainActivity.getFlutterShellArgs:
+             on TV sets with Mali GPUs (e.g. Haier MatrixTV EE,
+             MT9676/Mali-G52) Impeller's SurfaceProducer
+             external-texture path corrupts video presentation — audio
+             plays, picture is black with glitch bands at every
+             quality, hardware decoding on or off, and with surface
+             resizing already skipped on TV. -->
         <meta-data
             android:name="io.flutter.embedding.android.EnableImpeller"
-            android:value="false"
+            android:value="true"
             tools:replace="android:value" />
 
     </application>
