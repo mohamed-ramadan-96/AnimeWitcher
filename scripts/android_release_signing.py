@@ -150,9 +150,18 @@ def verify(apk, build_tools):
         [aapt, "dump", "badging", str(apk)], "Cannot inspect the release APK manifest.",
     ).decode(errors="replace")
     metadata = re.findall(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging, re.MULTILINE)
-    if metadata != [("com.animewitcher.app", expected_code, expected_name)]:
+    # Per-ABI split APKs carry Flutter's ABI version-code offset
+    # (armeabi-v7a +1000, arm64-v8a +2000, x86_64 +3000) over the base code.
+    base_code = int(expected_code)
+    allowed_codes = {str(base_code + offset) for offset in (0, 1000, 2000, 3000)}
+    if (
+        len(metadata) != 1
+        or metadata[0][0] != "com.animewitcher.app"
+        or metadata[0][1] not in allowed_codes
+        or metadata[0][2] != expected_name
+    ):
         raise SigningError("Release APK application ID, version name, or version code is incorrect.")
-    print(f"Verified Android {expected_name}+{expected_code}, signer SHA-256 {pin}.")
+    print(f"Verified Android {expected_name}+{metadata[0][1]}, signer SHA-256 {pin}.")
 
 
 def main():
