@@ -137,6 +137,9 @@ class NewsCard extends StatelessWidget {
           // The headline exposes the article separately from the two
           // thumbnail actions so assistive activation has one clear target.
           excludeFromSemantics: true,
+          focusColor: context.isTv
+              ? colors.primary.withValues(alpha: 0.25)
+              : null,
           onTap: onOpen,
           child: Column(
             mainAxisSize: expandToFill ? MainAxisSize.max : MainAxisSize.min,
@@ -366,6 +369,27 @@ class _NewsActionIcon extends StatelessWidget {
         tooltip: label,
         onPressed: onTap,
         iconSize: size,
+        // Visible ring on TV, where these small actions are D-pad stops
+        // in the rail sequence.
+        style: context.isTv
+            ? ButtonStyle(
+                side: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.focused)
+                      ? BorderSide(
+                          color: Theme.of(context).colorScheme.primary,
+                          width: 3,
+                        )
+                      : null,
+                ),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.focused)
+                      ? Theme.of(
+                          context,
+                        ).colorScheme.primary.withValues(alpha: 0.25)
+                      : null,
+                ),
+              )
+            : null,
         // These icons sit over the dark image gradient in both app themes.
         color: Colors.white,
         icon: Icon(icon),

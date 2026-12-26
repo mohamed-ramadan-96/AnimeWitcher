@@ -143,7 +143,11 @@ class _HomeShelfRailState<T> extends State<HomeShelfRail<T>> {
     clipBehavior: widget.clipBehavior,
     // Preserve the low-RAM Android bound on all handsets. Keep about a
     // viewport plus a card ahead, without mounting several hidden screens.
-    cacheExtent: context.isHandset
+    // On TV one stride ahead is enough (see PagedRail): every extra
+    // cached card is an off-screen poster decode.
+    cacheExtent: context.isTv
+        ? widget.stride
+        : context.isHandset
         ? math.min(
             1200.0,
             math.max(600.0, MediaQuery.sizeOf(context).width + widget.stride),

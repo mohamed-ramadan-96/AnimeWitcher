@@ -135,42 +135,47 @@ class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
             child: Builder(
               builder: (popupContext) {
                 final route = ModalRoute.of(popupContext);
-                return BlurredMenuPanel(
-                  items: items,
-                  selectedValue: selected,
-                  tint: tint,
-                  readableSortRows: true,
-                  fallbackIcon: fallback,
-                  leadingBuilder: (item, color) => _glyph(
-                    color,
-                    icon: item.icon ?? fallback,
-                    systemImage: item.systemImage,
-                    iconSize: 18,
-                    textSize: 11.5,
+                return PopupPanelFocus(
+                  preferredIndex: items.indexWhere(
+                    (item) => item.value == selected,
                   ),
-                  onPick: (value) {
-                    // This context belongs to the popup, not the page that
-                    // opened it. A retired row must never pop another route.
-                    if (picked ||
-                        !popupContext.mounted ||
-                        route?.isCurrent != true) {
-                      return;
-                    }
-                    picked = true;
-                    final valid =
-                        mounted &&
-                        items.any(
-                          (shown) =>
-                              shown.value == value &&
-                              widget.items.any(
-                                (current) =>
-                                    current.value == value &&
-                                    current.label == shown.label &&
-                                    current.destructive == shown.destructive,
-                              ),
-                        );
-                    Navigator.of(popupContext).pop(valid ? value : null);
-                  },
+                  child: BlurredMenuPanel(
+                    items: items,
+                    selectedValue: selected,
+                    tint: tint,
+                    readableSortRows: true,
+                    fallbackIcon: fallback,
+                    leadingBuilder: (item, color) => _glyph(
+                      color,
+                      icon: item.icon ?? fallback,
+                      systemImage: item.systemImage,
+                      iconSize: 18,
+                      textSize: 11.5,
+                    ),
+                    onPick: (value) {
+                      // This context belongs to the popup, not the page that
+                      // opened it. A retired row must never pop another route.
+                      if (picked ||
+                          !popupContext.mounted ||
+                          route?.isCurrent != true) {
+                        return;
+                      }
+                      picked = true;
+                      final valid =
+                          mounted &&
+                          items.any(
+                            (shown) =>
+                                shown.value == value &&
+                                widget.items.any(
+                                  (current) =>
+                                      current.value == value &&
+                                      current.label == shown.label &&
+                                      current.destructive == shown.destructive,
+                                ),
+                          );
+                      Navigator.of(popupContext).pop(valid ? value : null);
+                    },
+                  ),
                 );
               },
             ),
@@ -181,6 +186,69 @@ class _AnimatedSortMenuButtonState extends State<AnimatedSortMenuButton> {
         dimension: widget.size,
         child: Center(child: animatedGlyph),
       ),
+    );
+  }
+}
+
+/// Lands D-pad focus inside a custom popup panel when it opens.
+///
+/// A [BlurredMenuPanel] is one custom popup entry holding every row, so the
+/// popup route has no item focus node of its own to focus: without this,
+/// focus stays on the trigger behind the menu and arrows traverse the page
+/// underneath. On mount, focus moves to the [preferredIndex]-th focusable
+/// row (the selected one), or the first row when there is no preference.
+/// Pointer use is unchanged; the row simply also shows its focus overlay.
+class PopupPanelFocus extends StatefulWidget {
+  const PopupPanelFocus({
+    super.key,
+    this.preferredIndex = -1,
+    required this.child,
+  });
+
+  final int preferredIndex;
+  final Widget child;
+
+  @override
+  State<PopupPanelFocus> createState() => _PopupPanelFocusState();
+}
+
+class _PopupPanelFocusState extends State<PopupPanelFocus> {
+  final _node = FocusNode(
+    debugLabel: 'Popup panel entry focus',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final rows = _node.descendants
+          .where((node) => node.canRequestFocus && !node.skipTraversal)
+          .toList();
+      if (rows.isEmpty) return;
+      final primary = FocusManager.instance.primaryFocus;
+      if (primary != null && rows.contains(primary)) return;
+      final index = widget.preferredIndex;
+      rows[index >= 0 && index < rows.length ? index : 0].requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      focusNode: _node,
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      child: widget.child,
     );
   }
 }

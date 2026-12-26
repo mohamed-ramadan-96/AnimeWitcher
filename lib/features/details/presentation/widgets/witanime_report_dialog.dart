@@ -267,6 +267,7 @@ class _WitanimeReportDialogState extends ConsumerState<_WitanimeReportDialog> {
         ),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: _submitting
                 ? null
                 : () {

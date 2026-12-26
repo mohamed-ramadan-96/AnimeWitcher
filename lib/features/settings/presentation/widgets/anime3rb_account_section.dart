@@ -12,6 +12,7 @@ import '../../../../core/services/notification_service.dart';
 import '../../../../core/storage/anime3rb_library_service.dart';
 import 'anime3rb_auth_webview_screen.dart';
 import 'settings_widgets.dart';
+import '../../../../shared/widgets/dpad_text_field_exit.dart';
 
 class Anime3rbAccountSection extends ConsumerWidget {
   const Anime3rbAccountSection({
@@ -104,7 +105,9 @@ class Anime3rbAccountSection extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
+              DpadExitFocus(
+                directional: true, builder: (focusNode) => TextField(
+                focusNode: focusNode,
                 controller: cookieController,
                 enabled: !busy,
                 decoration: InputDecoration(
@@ -116,10 +119,13 @@ class Anime3rbAccountSection extends ConsumerWidget {
                   border: OutlineInputBorder(),
                 ),
               ),
+              ),
             ],
           ),
           actions: [
             TextButton(
+              // D-pad landing spot; Up reaches the fields, no IME on open.
+              autofocus: true,
               onPressed: busy ? null : () => Navigator.of(dialogContext).pop(),
               child: Text(appText(context, english: 'Later', arabic: 'لاحقًا')),
             ),
@@ -203,7 +209,9 @@ class Anime3rbAccountSection extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: nameController,
                   enabled: !busy,
                   decoration: InputDecoration(
@@ -215,8 +223,11 @@ class Anime3rbAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
                 const SizedBox(height: 10),
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: emailController,
                   enabled: !busy,
                   keyboardType: TextInputType.emailAddress,
@@ -229,11 +240,14 @@ class Anime3rbAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
               ],
             ),
           ),
           actions: [
             TextButton(
+              // D-pad landing spot; Up reaches the fields, no IME on open.
+              autofocus: true,
               onPressed: busy ? null : () => Navigator.of(dialogContext).pop(),
               child: Text(appText(context, english: 'Cancel', arabic: 'إلغاء')),
             ),
@@ -301,7 +315,9 @@ class Anime3rbAccountSection extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: currentController,
                   enabled: !busy,
                   obscureText: true,
@@ -314,8 +330,11 @@ class Anime3rbAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
                 const SizedBox(height: 10),
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: nextController,
                   enabled: !busy,
                   obscureText: true,
@@ -328,8 +347,11 @@ class Anime3rbAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
                 const SizedBox(height: 10),
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: confirmController,
                   enabled: !busy,
                   obscureText: true,
@@ -342,11 +364,14 @@ class Anime3rbAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
               ],
             ),
           ),
           actions: [
             TextButton(
+              // D-pad landing spot; Up reaches the fields, no IME on open.
+              autofocus: true,
               onPressed: busy ? null : () => Navigator.of(dialogContext).pop(),
               child: Text(appText(context, english: 'Cancel', arabic: 'إلغاء')),
             ),
@@ -410,7 +435,9 @@ class Anime3rbAccountSection extends ConsumerWidget {
               arabic: 'إغلاق جلسات المتصفحات الأخرى',
             ),
           ),
-          content: TextField(
+          content: DpadExitFocus(
+  directional: true, builder: (focusNode) => TextField(
+  focusNode: focusNode,
             controller: passwordController,
             enabled: !busy,
             obscureText: true,
@@ -423,8 +450,11 @@ class Anime3rbAccountSection extends ConsumerWidget {
               border: OutlineInputBorder(),
             ),
           ),
+),
           actions: [
             TextButton(
+              // D-pad landing spot; Up reaches the fields, no IME on open.
+              autofocus: true,
               onPressed: busy ? null : () => Navigator.of(dialogContext).pop(),
               child: Text(appText(context, english: 'Cancel', arabic: 'إلغاء')),
             ),
@@ -810,6 +840,7 @@ class _Anime3rbNotificationsDialogState
           ),
         ),
         TextButton(
+          autofocus: true,
           onPressed: () => Navigator.of(context).pop(),
           child: Text(appText(context, english: 'Close', arabic: 'إغلاق')),
         ),

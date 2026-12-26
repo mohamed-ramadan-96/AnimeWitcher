@@ -223,6 +223,8 @@ class _ReorderSettingsDialogState<T> extends State<_ReorderSettingsDialog<T>> {
           )
         : null;
     final cancel = TextButton(
+      // D-pad landing spot (Save starts disabled); Up reaches the rows.
+      autofocus: true,
       onPressed: _saving
           ? null
           : () {

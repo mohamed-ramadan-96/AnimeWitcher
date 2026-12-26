@@ -235,6 +235,7 @@ class _AnimeWitcherReportDialogState extends State<AnimeWitcherReportDialog> {
           ),
           actions: [
             TextButton(
+              autofocus: true,
               onPressed: _sending
                   ? null
                   : () {

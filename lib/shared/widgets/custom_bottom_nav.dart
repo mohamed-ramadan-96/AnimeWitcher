@@ -24,9 +24,9 @@ class CustomBottomNavBar extends StatelessWidget {
   /// Wider docks keep the menu reachable from every tab.
   final bool showMenu;
 
-  /// Android TV: the same floating dock, scaled up for a screen read from
-  /// across the room — wider, taller, labelled tabs, a stronger focus
-  /// ring. The phone dock is untouched.
+  /// Android TV: the same floating dock at the same size as the phone,
+  /// icon-only; only the focus ring is stronger (it is the remote's
+  /// cursor). Blur follows the viewer's interface-blur setting.
   final bool isTv;
 
   /// Focus nodes the shell owns so a remote key can land focus directly
@@ -49,9 +49,9 @@ class CustomBottomNavBar extends StatelessWidget {
   });
 
   static const double height = 64;
-  static const double tvHeight = 84;
 
-  static double heightFor({required bool isTv}) => isTv ? tvHeight : height;
+  /// Same dock height on TV as on the phone, so shell insets match.
+  static double heightFor({required bool isTv}) => height;
 
   /// Off: iOS has the same bar as every other platform, not the native
   /// glass tab bar.
@@ -93,7 +93,9 @@ class CustomBottomNavBar extends StatelessWidget {
         : (isRtl ? count - 1 - selectedIndex : selectedIndex);
 
     final dockHeight = heightFor(isTv: isTv);
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    // On TV the highlight jumps instead of sliding: a remote tab switch
+    // should land instantly, and the slide repaints the dock per frame.
+    final reduceMotion = isTv || MediaQuery.disableAnimationsOf(context);
     final highlight = AnimatedOpacity(
       duration: reduceMotion
           ? Duration.zero
@@ -164,7 +166,7 @@ class CustomBottomNavBar extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final fullWidth = constraints.maxWidth.clamp(0.0, isTv ? 1080.0 : 420.0);
+        final fullWidth = constraints.maxWidth.clamp(0.0, 420.0);
         return Align(
           alignment: Alignment.bottomCenter,
           heightFactor: 1,
@@ -339,7 +341,7 @@ class _NavTabCellState extends State<_NavTabCell> {
     final icon = Icon(
       widget.isSelected ? widget.selectedIcon : widget.icon,
       color: foreground,
-      size: isTv ? 30 : 24,
+      size: 24,
     );
 
     return Semantics(
@@ -349,12 +351,14 @@ class _NavTabCellState extends State<_NavTabCell> {
       child: Tooltip(
         message: widget.label,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          // Instant on TV: D-pad focus feedback must not lag a frame
+          // behind the key, and animating the ring repaints per frame.
+          duration: Duration(milliseconds: isTv ? 0 : 150),
           // Keep the decoration and its insets mounted in both states. Adding
           // a DecoratedBox/Padding only on focus would replace the InkWell
           // just as Flutter moves keyboard focus to it.
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(isTv ? 34 : 26),
+            borderRadius: BorderRadius.circular(26),
             // On TV the ring is the only "cursor" there is: thicker, with
             // a tinted fill, so it reads from across the room.
             color: isTv && _isFocused
@@ -364,49 +368,28 @@ class _NavTabCellState extends State<_NavTabCell> {
               color: _isFocused ? colorScheme.primary : Colors.transparent,
               width: isTv ? 3 : 2,
             ),
-            boxShadow: _isFocused
+            // No blurred shadow on TV: the 3px ring + tint already read
+            // as the cursor, and a blur shadow re-rasters on every
+            // focus move.
+            boxShadow: _isFocused && !isTv
                 ? [
                     BoxShadow(
                       color: colorScheme.primary.withValues(alpha: .3),
-                      blurRadius: isTv ? 14 : 8,
-                      spreadRadius: isTv ? 2 : 1,
+                      blurRadius: 8,
+                      spreadRadius: 1,
                     ),
                   ]
                 : null,
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(isTv ? 34 : 26),
+            borderRadius: BorderRadius.circular(26),
             focusNode: widget.focusNode,
             focusColor: Colors.transparent,
             hoverColor: colorScheme.primary.withValues(alpha: 0.08),
             // Use the actionable InkWell as the one keyboard stop.
             onFocusChange: (focused) => setState(() => _isFocused = focused),
             onTap: widget.onTap,
-            child: Center(
-              // TV tabs carry their name under the icon; the phone dock
-              // stays icon-only.
-              child: isTv
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        icon,
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: foreground,
-                            fontSize: 13,
-                            fontWeight: widget.isSelected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    )
-                  : icon,
-            ),
+            child: Center(child: icon),
           ),
         ),
       ),

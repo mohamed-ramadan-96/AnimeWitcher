@@ -12,6 +12,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../../core/utils/localized_text.dart';
+import 'interface_effects_scope.dart';
 
 /// Shows [builder]'s dialog over a blurred page.
 ///
@@ -28,10 +29,14 @@ Future<T?> showGlassDialog<T>({
     // Lighter than the default scrim: the blur is doing the work of
     // separating the dialog from the page, so the dim can stay gentle.
     barrierColor: Colors.black.withValues(alpha: 0.3),
-    builder: (context) => BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-      child: GlassDialogTheme(child: Builder(builder: builder)),
-    ),
+    // Respect the interface-blur option: with it off there is no backdrop
+    // filter at all (GlassDialogTheme goes opaque to compensate).
+    builder: (context) => InterfaceEffectsScope.blurEnabledOf(context)
+        ? BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: GlassDialogTheme(child: Builder(builder: builder)),
+          )
+        : GlassDialogTheme(child: Builder(builder: builder)),
   );
 }
 
@@ -121,7 +126,11 @@ class GlassDialogTheme extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       side: BorderSide(color: colors.onSurfaceVariant.withValues(alpha: 0.18)),
     );
-    final background = colors.surface.withValues(alpha: 0.72);
+    // Translucent only works over the blur; without it the page would show
+    // through sharply, so the card goes nearly opaque.
+    final background = colors.surface.withValues(
+      alpha: InterfaceEffectsScope.blurEnabledOf(context) ? 0.72 : 0.96,
+    );
 
     return Theme(
       data: theme.copyWith(
@@ -166,13 +175,19 @@ class GlassSheetSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final blurEnabled = InterfaceEffectsScope.blurEnabledOf(context);
     return ClipRRect(
       borderRadius: _radius,
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        // Respect the interface-blur option; the surface goes nearly
+        // opaque when it is off.
+        filter: ImageFilter.blur(
+          sigmaX: blurEnabled ? 24 : 0,
+          sigmaY: blurEnabled ? 24 : 0,
+        ),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.surface.withValues(alpha: 0.72),
+            color: colors.surface.withValues(alpha: blurEnabled ? 0.72 : 0.96),
             borderRadius: _radius,
           ),
           // The rows inside paint their ink on the nearest Material ancestor.

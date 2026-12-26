@@ -11,6 +11,8 @@ import '../../../core/services/notification_service.dart';
 import '../../../core/utils/localized_text.dart';
 import 'account_crop_raster.dart';
 import 'account_crop_rgba.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 const double _minimumCropScale = 0.2;
 const double _initialCropScale = 0.88;
@@ -134,63 +136,66 @@ class _AnimeWitcherAccountImageCropScreenState
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final image = _image;
-    return PopScope<Uint8List>(
-      canPop: !_saving,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        appBar: switch ((_isAvatar, _saving)) {
-          (true, false) => const _AccountCropAppBar(isAvatar: true),
-          (true, true) => const _AccountCropAppBar(
-            isAvatar: true,
-            saving: true,
-          ),
-          (false, false) => const _AccountCropAppBar(),
-          (false, true) => const _AccountCropAppBar(saving: true),
-        },
-        body: SafeArea(
-          top: false,
-          child: image == null
-              ? _buildLoadingOrFailure(colors)
-              : LayoutBuilder(
-                  builder: (context, bounds) {
-                    // The photo stays in place while larger instructions and
-                    // controls can scroll. A short phone in landscape otherwise
-                    // spends most of its height on the controls.
-                    final canvas = Expanded(
-                      child: _buildCropCanvas(image, colors),
-                    );
-                    final sideBySide =
-                        bounds.maxWidth >= 520 &&
-                        bounds.maxHeight < 380 &&
-                        bounds.maxWidth > bounds.maxHeight * 1.4;
-                    final panelWidth = sideBySide
-                        ? math.min(380.0, bounds.maxWidth * 0.48)
-                        : bounds.maxWidth;
-                    final panel = SingleChildScrollView(
-                      primary: false,
-                      child: _buildControls(panelWidth),
-                    );
-                    if (sideBySide) {
-                      return Row(
+    return TvEntryFocus(
+      enabled: context.isTv && Navigator.of(context).canPop(),
+      child: PopScope<Uint8List>(
+        canPop: !_saving,
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          appBar: switch ((_isAvatar, _saving)) {
+            (true, false) => const _AccountCropAppBar(isAvatar: true),
+            (true, true) => const _AccountCropAppBar(
+              isAvatar: true,
+              saving: true,
+            ),
+            (false, false) => const _AccountCropAppBar(),
+            (false, true) => const _AccountCropAppBar(saving: true),
+          },
+          body: SafeArea(
+            top: false,
+            child: image == null
+                ? _buildLoadingOrFailure(colors)
+                : LayoutBuilder(
+                    builder: (context, bounds) {
+                      // The photo stays in place while larger instructions and
+                      // controls can scroll. A short phone in landscape otherwise
+                      // spends most of its height on the controls.
+                      final canvas = Expanded(
+                        child: _buildCropCanvas(image, colors),
+                      );
+                      final sideBySide =
+                          bounds.maxWidth >= 520 &&
+                          bounds.maxHeight < 380 &&
+                          bounds.maxWidth > bounds.maxHeight * 1.4;
+                      final panelWidth = sideBySide
+                          ? math.min(380.0, bounds.maxWidth * 0.48)
+                          : bounds.maxWidth;
+                      final panel = SingleChildScrollView(
+                        primary: false,
+                        child: _buildControls(panelWidth),
+                      );
+                      if (sideBySide) {
+                        return Row(
+                          children: [
+                            canvas,
+                            SizedBox(width: panelWidth, child: panel),
+                          ],
+                        );
+                      }
+                      return Column(
                         children: [
                           canvas,
-                          SizedBox(width: panelWidth, child: panel),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: bounds.maxHeight * .56,
+                            ),
+                            child: panel,
+                          ),
                         ],
                       );
-                    }
-                    return Column(
-                      children: [
-                        canvas,
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: bounds.maxHeight * .56,
-                          ),
-                          child: panel,
-                        ),
-                      ],
-                    );
-                  },
-                ),
+                    },
+                  ),
+          ),
         ),
       ),
     );

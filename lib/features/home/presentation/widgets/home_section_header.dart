@@ -4,9 +4,22 @@ import '../../../../core/utils/layout_constants.dart';
 import '../../../../core/utils/responsive_breakpoints.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 
+/// Marks a section header's subtree so Home's D-pad coordinator can treat
+/// the header actions as one row in the Up/Down sequence, instead of
+/// geometric traversal skipping past the small view-all button at the
+/// end edge.
+class HomeSectionHeaderFocusScopeNode extends FocusNode {
+  HomeSectionHeaderFocusScopeNode()
+    : super(
+        debugLabel: 'home section header',
+        canRequestFocus: false,
+        skipTraversal: true,
+      );
+}
+
 /// Home rail header: title on the start edge (right in Arabic) and the
 /// action — usually [HomeViewAllButton] — on the end edge (left).
-class HomeSectionHeader extends StatelessWidget {
+class HomeSectionHeader extends StatefulWidget {
   const HomeSectionHeader({
     super.key,
     required this.title,
@@ -25,7 +38,26 @@ class HomeSectionHeader extends StatelessWidget {
   final double bottomPadding;
 
   @override
+  State<HomeSectionHeader> createState() => _HomeSectionHeaderState();
+}
+
+class _HomeSectionHeaderState extends State<HomeSectionHeader> {
+  final _focusScopeNode = HomeSectionHeaderFocusScopeNode();
+
+  @override
+  void dispose() {
+    _focusScopeNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final title = widget.title;
+    final action = widget.action;
+    final showAccent = widget.showAccent;
+    final middle = widget.middle;
+    final topPadding = widget.topPadding;
+    final bottomPadding = widget.bottomPadding;
     final isDesktop = context.isDesktop;
     final titleSize = isDesktop ? 24.0 : 20.0;
     final scaledTitle = MediaQuery.textScalerOf(context).scale(titleSize);
@@ -81,36 +113,42 @@ class HomeSectionHeader extends StatelessWidget {
         ...actions,
       ],
     );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        isDesktop
-            ? LayoutConstants.dashboardContentPadding
-            : LayoutConstants.spacingMd,
-        topPadding ?? LayoutConstants.spacingLg,
-        isDesktop
-            ? LayoutConstants.dashboardContentPadding
-            : LayoutConstants.spacingMd,
-        bottomPadding,
-      ),
-      child: FocusTraversalGroup(
-        policy: OrderedTraversalPolicy(),
-        child: wrapTitle && actions.isNotEmpty
-            ? LayoutBuilder(
-                builder: (context, slot) {
-                  // Reserve roughly twelve ems for an enlarged title and its
-                  // action. Sharing fewer made Arabic words break across lines.
-                  if (slot.maxWidth >= 12 * scaledTitle) return inline;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      orderedHeading,
-                      Wrap(alignment: WrapAlignment.end, children: actions),
-                    ],
-                  );
-                },
-              )
-            : inline,
+    return Focus(
+      focusNode: _focusScopeNode,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          isDesktop
+              ? LayoutConstants.dashboardContentPadding
+              : LayoutConstants.spacingMd,
+          topPadding ?? LayoutConstants.spacingLg,
+          isDesktop
+              ? LayoutConstants.dashboardContentPadding
+              : LayoutConstants.spacingMd,
+          bottomPadding,
+        ),
+        child: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: wrapTitle && actions.isNotEmpty
+              ? LayoutBuilder(
+                  builder: (context, slot) {
+                    // Reserve roughly twelve ems for an enlarged title and
+                    // its action. Sharing fewer made Arabic words break
+                    // across lines.
+                    if (slot.maxWidth >= 12 * scaledTitle) return inline;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        orderedHeading,
+                        Wrap(alignment: WrapAlignment.end, children: actions),
+                      ],
+                    );
+                  },
+                )
+              : inline,
+        ),
       ),
     );
   }
@@ -126,7 +164,25 @@ class HomeViewAllButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = AppLocalizations.of(context)!.viewAll;
+    final isTv = context.isTv;
+    final primary = Theme.of(context).colorScheme.primary;
     return TextButton(
+      // A clear ring on TV: the default focus wash is easy to miss on a
+      // small text button at the far edge of a section header.
+      style: isTv
+          ? ButtonStyle(
+              side: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.focused)
+                    ? BorderSide(color: primary, width: 3)
+                    : null,
+              ),
+              backgroundColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.focused)
+                    ? primary.withValues(alpha: 0.18)
+                    : null,
+              ),
+            )
+          : null,
       onPressed: onTap,
       child: Text(
         label,

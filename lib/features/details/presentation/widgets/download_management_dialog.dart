@@ -109,6 +109,7 @@ class DownloadManagementDialog extends HookConsumerWidget {
       actions: [
         CustomButton(
           isPrimary: false,
+          autofocus: true,
           onPressed: busy.value ? null : () => Navigator.pop(context),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

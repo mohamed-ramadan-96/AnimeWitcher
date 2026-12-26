@@ -20,6 +20,8 @@ import 'account_cropped_cover_preview.dart';
 import 'account_image_crop_screen.dart';
 import 'account_image_input.dart';
 import 'account_ui_helpers.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 class AnimeWitcherProfileEditScreen extends ConsumerStatefulWidget {
   const AnimeWitcherProfileEditScreen({
@@ -128,6 +130,8 @@ class _AnimeWitcherProfileEditScreenState
         ),
         actions: [
           TextButton(
+            // D-pad landing spot on the safe choice.
+            autofocus: true,
             onPressed: () => Navigator.pop(context, false),
             child: Text(
               appText(
@@ -222,115 +226,118 @@ class _AnimeWitcherProfileEditScreenState
       }
     }
     final busy = _saving || _preparingImage;
-    return PopScope<bool>(
-      canPop: !_saving && !_dirty,
-      onPopInvokedWithResult: (didPop, _) => _confirmDiscard(didPop),
-      child: Scaffold(
-        extendBodyBehindAppBar: true,
-        appBar: AppPageAppBar(
-          title: appText(
-            context,
-            english: 'Edit profile',
-            arabic: 'تعديل الملف الشخصي',
+    return TvEntryFocus(
+      enabled: context.isTv && Navigator.of(context).canPop(),
+      child: PopScope<bool>(
+        canPop: !_saving && !_dirty,
+        onPopInvokedWithResult: (didPop, _) => _confirmDiscard(didPop),
+        child: Scaffold(
+          extendBodyBehindAppBar: true,
+          appBar: AppPageAppBar(
+            title: appText(
+              context,
+              english: 'Edit profile',
+              arabic: 'تعديل الملف الشخصي',
+            ),
           ),
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                LayoutConstants.spacingLg,
-                appPageHeaderContentTopInset(context) +
-                    LayoutConstants.spacingMd,
-                LayoutConstants.spacingLg,
-                100,
-              ),
-              children: [
-                _buildImages(busy),
-                const SizedBox(height: LayoutConstants.spacingLg),
-                _field(
-                  controller: _nameController,
-                  readOnly: busy,
-                  label: appText(
-                    context,
-                    english: 'User name',
-                    arabic: 'اسم المستخدم',
-                  ),
-                  maxLength: 25,
-                  helperText: appText(
-                    context,
-                    english: '5–25 characters',
-                    arabic: 'من 5 إلى 25 حرفًا',
-                  ),
-                  textInputAction: TextInputAction.next,
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  LayoutConstants.spacingLg,
+                  appPageHeaderContentTopInset(context) +
+                      LayoutConstants.spacingMd,
+                  LayoutConstants.spacingLg,
+                  100,
                 ),
-                _field(
-                  controller: _bioController,
-                  readOnly: busy,
-                  label: appText(context, english: 'Bio', arabic: 'النبذة'),
-                  maxLength: 200,
-                  maxLines: 4,
-                  keyboardType: TextInputType.multiline,
-                ),
-                _field(
-                  controller: _countryController,
-                  readOnly: busy,
-                  label: appText(context, english: 'Country', arabic: 'الدولة'),
-                  maxLength: 30,
-                  textInputAction: TextInputAction.next,
-                ),
-                _field(
-                  controller: _birthYearController,
-                  readOnly: busy,
-                  label: appText(
-                    context,
-                    english: 'Birth year',
-                    arabic: 'سنة الميلاد',
-                  ),
-                  keyboardType: TextInputType.number,
-                  helperText: appText(
-                    context,
-                    english: 'Optional · 1970–2020',
-                    arabic: 'اختياري · 1970–2020',
-                  ),
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) {
-                    if (!busy) _save();
-                  },
-                ),
-                if (_saveFailure case final message?)
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      bottom: LayoutConstants.spacingMd,
+                children: [
+                  _buildImages(busy),
+                  const SizedBox(height: LayoutConstants.spacingLg),
+                  _field(
+                    controller: _nameController,
+                    readOnly: busy,
+                    label: appText(
+                      context,
+                      english: 'User name',
+                      arabic: 'اسم المستخدم',
                     ),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        message,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
+                    maxLength: 25,
+                    helperText: appText(
+                      context,
+                      english: '5–25 characters',
+                      arabic: 'من 5 إلى 25 حرفًا',
+                    ),
+                    textInputAction: TextInputAction.next,
+                  ),
+                  _field(
+                    controller: _bioController,
+                    readOnly: busy,
+                    label: appText(context, english: 'Bio', arabic: 'النبذة'),
+                    maxLength: 200,
+                    maxLines: 4,
+                    keyboardType: TextInputType.multiline,
+                  ),
+                  _field(
+                    controller: _countryController,
+                    readOnly: busy,
+                    label: appText(context, english: 'Country', arabic: 'الدولة'),
+                    maxLength: 30,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  _field(
+                    controller: _birthYearController,
+                    readOnly: busy,
+                    label: appText(
+                      context,
+                      english: 'Birth year',
+                      arabic: 'سنة الميلاد',
+                    ),
+                    keyboardType: TextInputType.number,
+                    helperText: appText(
+                      context,
+                      english: 'Optional · 1970–2020',
+                      arabic: 'اختياري · 1970–2020',
+                    ),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) {
+                      if (!busy) _save();
+                    },
+                  ),
+                  if (_saveFailure case final message?)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        bottom: LayoutConstants.spacingMd,
+                      ),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          message,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                const SizedBox(height: LayoutConstants.spacingMd),
-                FilledButton.icon(
-                  onPressed: busy || !_dirty ? null : _save,
-                  icon: busy
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save_rounded),
-                  label: Text(
-                    appText(
-                      context,
-                      english: 'Save changes',
-                      arabic: 'حفظ التغييرات',
+                  const SizedBox(height: LayoutConstants.spacingMd),
+                  FilledButton.icon(
+                    onPressed: busy || !_dirty ? null : _save,
+                    icon: busy
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.save_rounded),
+                    label: Text(
+                      appText(
+                        context,
+                        english: 'Save changes',
+                        arabic: 'حفظ التغييرات',
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -23,6 +23,8 @@ import '../../../shared/widgets/multimedia_card.dart';
 import '../../../core/router/app_router.dart';
 import 'more_catalog_feedback.dart';
 import 'more_catalog_grid_layout.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 typedef _RankingPageLoader = Future<ProviderMediaPage> Function(
   AnimeWitcherGlobalRanking ranking, {
@@ -165,42 +167,45 @@ class _GlobalStatisticsScreenState extends ConsumerState<GlobalStatisticsScreen>
     });
     final rankingGeneration = _rankingGeneration;
 
-    return buildMoreCatalogTabs(
-      context,
-      title: appText(
+    return TvEntryFocus(
+      enabled: context.isTv && Navigator.of(context).canPop(),
+      child: buildMoreCatalogTabs(
         context,
-        english: 'Global rankings',
-        arabic: 'الإحصائيات العالمية',
+        title: appText(
+          context,
+          english: 'Global rankings',
+          arabic: 'الإحصائيات العالمية',
+        ),
+        controller: _tabController,
+        tabLabels: AnimeWitcherGlobalRanking.values.map(
+          (ranking) => appUsesEnglish(context)
+              ? ranking.englishTitle
+              : ranking.arabicTitle,
+        ),
+        tabChildren: () => [
+          for (
+            var index = 0;
+            index < AnimeWitcherGlobalRanking.values.length;
+            index++
+          )
+            LazyTabChild(
+              controller: _tabController,
+              index: index,
+              builder: (context) {
+                final ranking = AnimeWitcherGlobalRanking.values[index];
+                return _RankingPage(
+                  key: ValueKey<String>(
+                    'global-ranking-page-${ranking.queryType}-$rankingGeneration',
+                  ),
+                  ranking: ranking,
+                  loadPage: _loadPage,
+                  tabs: _tabController,
+                  tabIndex: index,
+                );
+              },
+            ),
+        ],
       ),
-      controller: _tabController,
-      tabLabels: AnimeWitcherGlobalRanking.values.map(
-        (ranking) => appUsesEnglish(context)
-            ? ranking.englishTitle
-            : ranking.arabicTitle,
-      ),
-      tabChildren: () => [
-        for (
-          var index = 0;
-          index < AnimeWitcherGlobalRanking.values.length;
-          index++
-        )
-          LazyTabChild(
-            controller: _tabController,
-            index: index,
-            builder: (context) {
-              final ranking = AnimeWitcherGlobalRanking.values[index];
-              return _RankingPage(
-                key: ValueKey<String>(
-                  'global-ranking-page-${ranking.queryType}-$rankingGeneration',
-                ),
-                ranking: ranking,
-                loadPage: _loadPage,
-                tabs: _tabController,
-                tabIndex: index,
-              );
-            },
-          ),
-      ],
     );
   }
 }

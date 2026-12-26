@@ -130,7 +130,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               constraints: const BoxConstraints(maxWidth: 440),
               child: Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: LibraryFilterPanel(prefs: _prefs, kind: kind),
+                // Land on the first filter chip instead of leaving focus
+                // on the button behind the dialog.
+                child: TvEntryFocus(
+                  enabled: dialogContext.isTv,
+                  child: LibraryFilterPanel(prefs: _prefs, kind: kind),
+                ),
               ),
             ),
           );

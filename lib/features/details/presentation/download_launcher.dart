@@ -349,6 +349,7 @@ class DownloadLauncher {
             ),
             actions: [
               TextButton(
+                autofocus: true,
                 onPressed: () => Navigator.pop(dialogContext, false),
                 child: Text(l10n.cancel),
               ),
@@ -407,6 +408,7 @@ class DownloadLauncher {
           ),
           actions: [
             TextButton(
+              autofocus: true,
               onPressed: () => Navigator.pop(dialogContext, false),
               child: Text(l10n.cancel),
             ),
@@ -701,6 +703,7 @@ class DownloadLauncher {
           actions: [
             CustomButton(
               isPrimary: false,
+              autofocus: true,
               onPressed: () {
                 isCanceled = true;
                 Navigator.of(ctx).pop();
@@ -824,6 +827,7 @@ class DownloadLauncher {
           ),
           actions: [
             TextButton(
+              autofocus: true,
               onPressed: () => Navigator.pop(ctx),
               child: Text(l10n.cancel),
             ),
@@ -1001,6 +1005,7 @@ class DownloadLauncher {
         content: Text(message),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.pop(ctx),
             child: Text(l10n.cancel),
           ),

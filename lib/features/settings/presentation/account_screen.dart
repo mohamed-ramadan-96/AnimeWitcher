@@ -22,6 +22,8 @@ import 'account_ui_helpers.dart';
 import 'widgets/anime3rb_account_section.dart';
 import 'widgets/settings_widgets.dart';
 import 'widgets/witanime_account_section.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 final _accountEmailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
@@ -129,53 +131,58 @@ class _AnimeWitcherAccountScreenState
     // app bar. Read the actual safe area here so it is only applied once.
     final headerTop = appPageAdaptiveHeaderContentTopInset(context);
 
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppPageAppBar.adaptive(
-        context,
-        // A large title should only reserve the actual notification-button
-        // width plus its gutter, not the generic multi-action space.
-        titleActionClearance: kMinInteractiveDimension + 8,
-        title: appText(context, english: 'Account', arabic: 'الحساب'),
-        canPop: canPop,
-        actions: [
-          if (profile != null)
-            const AccountNotificationsButton(containLargeBadge: true),
-        ],
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          // A window with a second column to put the management rows in shows
-          // the whole account at once; stacked in one column they ran past the
-          // bottom of the screen and sign out had to be scrolled to.
-          if (profile != null && constraints.maxWidth >= 900) {
-            return Padding(
-              padding: EdgeInsets.only(top: headerTop),
-              child: _buildSignedInWide(profile, busy),
-            );
-          }
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: ListView(
-                padding: EdgeInsets.only(top: headerTop, bottom: 100),
-                children: [
-                  const SizedBox(height: LayoutConstants.spacingMd),
-                  if (profile != null)
-                    _buildSignedIn(profile, busy)
-                  else
-                    _buildSignedOut(
-                      busy,
-                      account.error,
-                      inProgress: inProgress,
-                    ),
-                  _anime3rbAccountTile(),
-                  _witanimeAccountTile(),
-                ],
+    return TvEntryFocus(
+      // Pushed only (canPop excludes the More pane): land on the header,
+      // not in a sign-in field that would open the IME.
+      enabled: context.isTv && canPop,
+      child: Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: AppPageAppBar.adaptive(
+          context,
+          // A large title should only reserve the actual notification-button
+          // width plus its gutter, not the generic multi-action space.
+          titleActionClearance: kMinInteractiveDimension + 8,
+          title: appText(context, english: 'Account', arabic: 'الحساب'),
+          canPop: canPop,
+          actions: [
+            if (profile != null)
+              const AccountNotificationsButton(containLargeBadge: true),
+          ],
+        ),
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            // A window with a second column to put the management rows in shows
+            // the whole account at once; stacked in one column they ran past the
+            // bottom of the screen and sign out had to be scrolled to.
+            if (profile != null && constraints.maxWidth >= 900) {
+              return Padding(
+                padding: EdgeInsets.only(top: headerTop),
+                child: _buildSignedInWide(profile, busy),
+              );
+            }
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: ListView(
+                  padding: EdgeInsets.only(top: headerTop, bottom: 100),
+                  children: [
+                    const SizedBox(height: LayoutConstants.spacingMd),
+                    if (profile != null)
+                      _buildSignedIn(profile, busy)
+                    else
+                      _buildSignedOut(
+                        busy,
+                        account.error,
+                        inProgress: inProgress,
+                      ),
+                    _anime3rbAccountTile(),
+                    _witanimeAccountTile(),
+                  ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -999,6 +1006,8 @@ class _AnimeWitcherAccountScreenState
           ),
           actions: [
             TextButton(
+              // D-pad landing spot; deletion must not be one stray OK away.
+              autofocus: true,
               onPressed: () => _answerAccountDialog(dialogContext),
               child: Text(
                 appText(dialogContext, english: 'Cancel', arabic: 'إلغاء'),
@@ -1317,6 +1326,7 @@ class _AccountSignOutDialogState extends State<_AccountSignOutDialog> {
       ),
       actions: [
         TextButton(
+          autofocus: true,
           onPressed: _pending ? null : () => _answerAccountDialog(context),
           child: Text(appText(context, english: 'Cancel', arabic: 'إلغاء')),
         ),
@@ -1435,6 +1445,9 @@ class _PasswordResetRequestDialogState
       ),
       actions: [
         TextButton(
+          // Land on Cancel; Up reaches the email field without opening
+          // the IME the moment the dialog appears.
+          autofocus: true,
           onPressed: _sending ? null : () => Navigator.of(context).pop(false),
           child: Text(appText(context, english: 'Cancel', arabic: 'إلغاء')),
         ),

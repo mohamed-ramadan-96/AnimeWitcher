@@ -13,7 +13,9 @@ import '../../../../core/utils/catalog_text_direction.dart';
 import '../../../../core/utils/localized_text.dart';
 import '../../../../shared/widgets/app_page_header.dart';
 import '../../../../shared/widgets/catalog_page.dart';
+import '../../../../core/utils/responsive_breakpoints.dart';
 import '../../../../shared/widgets/dpad_text_field_exit.dart';
+import '../../../../shared/widgets/tv_entry_focus.dart';
 import '../../../../shared/widgets/multimedia_card.dart';
 import '../../domain/custom_library_list.dart';
 import '../custom_lists_provider.dart';
@@ -204,75 +206,79 @@ class CustomListsScreen extends ConsumerWidget {
               );
             },
           );
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: appBar,
-      floatingActionButton: scope == null || lists == null || lists.isEmpty
-          ? null
-          : FloatingActionButton.extended(
-              key: const ValueKey('custom-list-create'),
-              backgroundColor: colors.primary,
-              foregroundColor: colors.onPrimary,
-              onPressed: () => _editList(context, ref, scope),
-              icon: const Icon(Icons.add_rounded),
-              label: Text(_newListLabel(context)),
-            ),
-      body: scope == null
-          ? Padding(
-              padding: EdgeInsets.only(top: topInset),
-              child: _ListNotice(
-                icon: Icons.lock_outline_rounded,
-                title: appText(
-                  context,
-                  english: 'Your lists are not available right now',
-                  arabic: 'قوائمك غير متاحة الآن',
-                ),
-                description: appText(
-                  context,
-                  english: 'Your lists appear with your account and the AnimeWitcher catalog.',
-                  arabic: 'تظهر قوائمك مع حسابك وكتالوج AnimeWitcher.',
-                ),
+    return TvEntryFocus(
+      // Pushed screen: land on the back button, then Down one by one.
+      enabled: context.isTv && Navigator.of(context).canPop(),
+      child: Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: appBar,
+        floatingActionButton: scope == null || lists == null || lists.isEmpty
+            ? null
+            : FloatingActionButton.extended(
+                key: const ValueKey('custom-list-create'),
+                backgroundColor: colors.primary,
+                foregroundColor: colors.onPrimary,
+                onPressed: () => _editList(context, ref, scope),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(_newListLabel(context)),
               ),
-            )
-          : lists == null
-          ? Padding(
-              padding: EdgeInsets.only(top: topInset),
-              child: _loadState(
-                context,
-                snapshot,
-                onRetry: () => ref.invalidate(customListsProvider),
-              ),
-            )
-          : lists.isEmpty
-          ? Padding(
-              padding: EdgeInsets.only(top: topInset),
-              child: _ListNotice(
-                icon: Icons.collections_bookmark_outlined,
-                title: appText(
+        body: scope == null
+            ? Padding(
+                padding: EdgeInsets.only(top: topInset),
+                child: _ListNotice(
+                  icon: Icons.lock_outline_rounded,
+                  title: appText(
+                    context,
+                    english: 'Your lists are not available right now',
+                    arabic: 'قوائمك غير متاحة الآن',
+                  ),
+                  description: appText(
+                    context,
+                    english: 'Your lists appear with your account and the AnimeWitcher catalog.',
+                    arabic: 'تظهر قوائمك مع حسابك وكتالوج AnimeWitcher.',
+                  ),
+                ),
+              )
+            : lists == null
+            ? Padding(
+                padding: EdgeInsets.only(top: topInset),
+                child: _loadState(
                   context,
-                  english: 'No custom lists yet',
-                  arabic: 'ما عندك قوائم مخصصة',
+                  snapshot,
+                  onRetry: () => ref.invalidate(customListsProvider),
                 ),
-                action: FilledButton.icon(
-                  key: const ValueKey('custom-list-create'),
-                  onPressed: () => _editList(context, ref, scope),
-                  icon: const Icon(Icons.add_rounded),
-                  label: Text(_newListLabel(context)),
+              )
+            : lists.isEmpty
+            ? Padding(
+                padding: EdgeInsets.only(top: topInset),
+                child: _ListNotice(
+                  icon: Icons.collections_bookmark_outlined,
+                  title: appText(
+                    context,
+                    english: 'No custom lists yet',
+                    arabic: 'ما عندك قوائم مخصصة',
+                  ),
+                  action: FilledButton.icon(
+                    key: const ValueKey('custom-list-create'),
+                    onPressed: () => _editList(context, ref, scope),
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(_newListLabel(context)),
+                  ),
                 ),
+              )
+            : SafeArea(
+                top: false,
+                child: scope.isSynced
+                    ? RefreshIndicator(
+                        edgeOffset: topInset,
+                        onRefresh: () => ref
+                            .read(customListsProvider.notifier)
+                            .refreshFromServer(scope),
+                        child: listView!,
+                      )
+                    : listView!,
               ),
-            )
-          : SafeArea(
-              top: false,
-              child: scope.isSynced
-                  ? RefreshIndicator(
-                      edgeOffset: topInset,
-                      onRefresh: () => ref
-                          .read(customListsProvider.notifier)
-                          .refreshFromServer(scope),
-                      child: listView!,
-                    )
-                  : listView!,
-            ),
+      ),
     );
   }
 }
@@ -513,107 +519,110 @@ class _CustomListContentsScreenState
     );
     final topInset =
         MediaQuery.paddingOf(context).top + appBar.preferredSize.height;
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: appBar,
-      floatingActionButton: list == null || selecting
-          ? null
-          : FloatingActionButton.extended(
-              key: const ValueKey('custom-list-add-title'),
-              backgroundColor: colors.primary,
-              foregroundColor: colors.onPrimary,
-              onPressed: () => _addTitles(list),
-              icon: const Icon(Icons.add_rounded),
-              label: Text(
-                appText(context, english: 'Add anime', arabic: 'إضافة أنمي'),
-              ),
-            ),
-      body: !owned
-          ? Padding(
-              padding: EdgeInsets.only(top: topInset),
-              child: _ListNotice(
-                icon: Icons.lock_outline_rounded,
-                title: _scopeChangedTitle(context),
-                description: _scopeChangedHint(context),
-              ),
-            )
-          : snapshot.asData == null
-          ? Padding(
-              padding: EdgeInsets.only(top: topInset),
-              child: _loadState(
-                context,
-                snapshot,
-                onRetry: () => ref.invalidate(customListsProvider),
-              ),
-            )
-          : list == null
-          ? Padding(
-              padding: EdgeInsets.only(top: topInset),
-              child: _ListNotice(
-                icon: Icons.collections_bookmark_outlined,
-                title: appText(
-                  context,
-                  english: 'This list no longer exists',
-                  arabic: 'القائمة لم تعد موجودة',
+    return TvEntryFocus(
+      enabled: context.isTv && Navigator.of(context).canPop(),
+      child: Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: appBar,
+        floatingActionButton: list == null || selecting
+            ? null
+            : FloatingActionButton.extended(
+                key: const ValueKey('custom-list-add-title'),
+                backgroundColor: colors.primary,
+                foregroundColor: colors.onPrimary,
+                onPressed: () => _addTitles(list),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(
+                  appText(context, english: 'Add anime', arabic: 'إضافة أنمي'),
                 ),
               ),
-            )
-          : SafeArea(
-              top: false,
-              child: CatalogBody(
-                topInset: topInset,
-                bottomPadding: 100,
-                itemsHaveRepaintBoundaries: true,
-                onRefresh: owner.isSynced
-                    ? () => ref
-                          .read(customListsProvider.notifier)
-                          .refreshFromServer(owner)
-                    : null,
-                emptyWidget: _ListNotice(
-                  icon: Icons.video_library_outlined,
+        body: !owned
+            ? Padding(
+                padding: EdgeInsets.only(top: topInset),
+                child: _ListNotice(
+                  icon: Icons.lock_outline_rounded,
+                  title: _scopeChangedTitle(context),
+                  description: _scopeChangedHint(context),
+                ),
+              )
+            : snapshot.asData == null
+            ? Padding(
+                padding: EdgeInsets.only(top: topInset),
+                child: _loadState(
+                  context,
+                  snapshot,
+                  onRetry: () => ref.invalidate(customListsProvider),
+                ),
+              )
+            : list == null
+            ? Padding(
+                padding: EdgeInsets.only(top: topInset),
+                child: _ListNotice(
+                  icon: Icons.collections_bookmark_outlined,
                   title: appText(
                     context,
-                    english: 'This list is empty',
-                    arabic: 'القائمة فارغة',
-                  ),
-                  description: appText(
-                    context,
-                    english: 'Tap “Add anime” to search.',
-                    arabic: 'اضغط على «إضافة أنمي» للبحث.',
+                    english: 'This list no longer exists',
+                    arabic: 'القائمة لم تعد موجودة',
                   ),
                 ),
-                itemCount: list.items.length,
-                itemBuilder: (context, index) {
-                  final item = list.items[index];
-                  return MultimediaCard.fromItem(
-                    key: ValueKey(item.url),
-                    item: item,
-                    heroTag: heroTagWithId(
-                      'custom-list-${list.id}',
-                      item,
-                      index,
-                      dashed: true,
+              )
+            : SafeArea(
+                top: false,
+                child: CatalogBody(
+                  topInset: topInset,
+                  bottomPadding: 100,
+                  itemsHaveRepaintBoundaries: true,
+                  onRefresh: owner.isSynced
+                      ? () => ref
+                            .read(customListsProvider.notifier)
+                            .refreshFromServer(owner)
+                      : null,
+                  emptyWidget: _ListNotice(
+                    icon: Icons.video_library_outlined,
+                    title: appText(
+                      context,
+                      english: 'This list is empty',
+                      arabic: 'القائمة فارغة',
                     ),
-                    selection: controls?.stateFor(item),
-                    enableKeyboardSelection: controls != null,
-                    onTap: () {
-                      if (!_ownsScope(
-                        ref.read(customListScopeProvider),
-                        owner,
-                      )) {
-                        return;
-                      }
-                      if (selecting) {
-                        controls!.toggle(item);
-                      } else {
-                        openLibraryItem(context, item);
-                      }
-                    },
-                    onLongPress: () => controls?.toggle(item),
-                  );
-                },
+                    description: appText(
+                      context,
+                      english: 'Tap “Add anime” to search.',
+                      arabic: 'اضغط على «إضافة أنمي» للبحث.',
+                    ),
+                  ),
+                  itemCount: list.items.length,
+                  itemBuilder: (context, index) {
+                    final item = list.items[index];
+                    return MultimediaCard.fromItem(
+                      key: ValueKey(item.url),
+                      item: item,
+                      heroTag: heroTagWithId(
+                        'custom-list-${list.id}',
+                        item,
+                        index,
+                        dashed: true,
+                      ),
+                      selection: controls?.stateFor(item),
+                      enableKeyboardSelection: controls != null,
+                      onTap: () {
+                        if (!_ownsScope(
+                          ref.read(customListScopeProvider),
+                          owner,
+                        )) {
+                          return;
+                        }
+                        if (selecting) {
+                          controls!.toggle(item);
+                        } else {
+                          openLibraryItem(context, item);
+                        }
+                      },
+                      onLongPress: () => controls?.toggle(item),
+                    );
+                  },
+                ),
               ),
-            ),
+      ),
     );
   }
 }
@@ -779,6 +788,7 @@ Future<T?> _ownedDialog<T>(
         content: Text(_scopeChangedHint(context)),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.pop(context),
             child: Text(appText(context, english: 'Close', arabic: 'إغلاق')),
           ),
@@ -814,6 +824,7 @@ Future<bool> _confirmListAction(
           ),
           actions: [
             TextButton(
+              autofocus: true,
               onPressed: () => Navigator.pop(dialog, false),
               child: Text(_cancelLabel(dialog)),
             ),
@@ -1092,6 +1103,7 @@ class _ListEditorState extends ConsumerState<_ListEditor> {
       ),
       actions: [
         TextButton(
+          autofocus: true,
           onPressed: _saving ? null : () => Navigator.pop(context),
           child: Text(_cancelLabel(context)),
         ),
@@ -1325,6 +1337,7 @@ class _CoverPickerDialogState extends State<_CoverPickerDialog> {
         ),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
             child: Text(_cancelLabel(context)),
           ),

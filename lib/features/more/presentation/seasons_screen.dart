@@ -25,6 +25,7 @@ import '../../../shared/widgets/shimmer_placeholder.dart';
 import 'more_catalog_card.dart';
 import 'more_catalog_feedback.dart';
 import 'more_catalog_grid_layout.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 class SeasonsScreen extends ConsumerStatefulWidget {
   const SeasonsScreen({super.key});
@@ -129,70 +130,74 @@ class _SeasonsScreenState extends ConsumerState<SeasonsScreen>
 
     final embedded = MorePaneScope.of(context);
     final headerTop = appPageHeaderContentTopInset(context);
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppPageAppBar(
-        title: appText(context, english: 'Seasons', arabic: 'المواسم'),
-        canPop: !embedded && Navigator.of(context).canPop(),
-        onBack: () => Navigator.of(context).pop(),
-      ),
-      body: Padding(
-        padding: EdgeInsets.only(top: headerTop),
-        child: FutureBuilder<_SeasonsBootstrap>(
-          future: _bootstrapFuture,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
+    return TvEntryFocus(
+      // Pushed only: embedded in the More pane, focus stays on the sidebar.
+      enabled: context.isTv && !embedded && Navigator.of(context).canPop(),
+      child: Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: AppPageAppBar(
+          title: appText(context, english: 'Seasons', arabic: 'المواسم'),
+          canPop: !embedded && Navigator.of(context).canPop(),
+          onBack: () => Navigator.of(context).pop(),
+        ),
+        body: Padding(
+          padding: EdgeInsets.only(top: headerTop),
+          child: FutureBuilder<_SeasonsBootstrap>(
+            future: _bootstrapFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return Column(
+                  children: [
+                    _SeasonTabs(controller: _tabController),
+                    Expanded(
+                      // Once loaded, TabBar and TabBarView already follow the
+                      // controller; changing tabs must not rebuild the route.
+                      child: ListenableBuilder(
+                        listenable: _tabController,
+                        builder: (context, _) => _tabController.index == 3
+                            ? const _SeasonsLoadingBody(showSeasonTitle: false)
+                            : const _SeasonsLoadingBody(showSeasonTitle: true),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              if (snapshot.hasError || !snapshot.hasData) {
+                return CatalogFirstPageError(
+                  message: appText(
+                    context,
+                    english: 'Could not load seasons.',
+                    arabic: 'تعذر تحميل بيانات المواسم',
+                  ),
+                  onRetry: _refreshSeasons,
+                );
+              }
+
+              final data = snapshot.data!;
               return Column(
                 children: [
                   _SeasonTabs(controller: _tabController),
                   Expanded(
-                    // Once loaded, TabBar and TabBarView already follow the
-                    // controller; changing tabs must not rebuild the route.
-                    child: ListenableBuilder(
-                      listenable: _tabController,
-                      builder: (context, _) => _tabController.index == 3
-                          ? const _SeasonsLoadingBody(showSeasonTitle: false)
-                          : const _SeasonsLoadingBody(showSeasonTitle: true),
+                    child: FocusContainedTabBarView(
+                      controller: _tabController,
+                      children: [
+                        for (var index = 0; index < 4; index++)
+                          LazyTabChild(
+                            controller: _tabController,
+                            index: index,
+                            builder: (context) => MouseDragRefreshIndicator(
+                              onRefresh: () =>
+                                  _refreshSeasons(waitForArchive: index == 3),
+                              child: _tabBody(data, index),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ],
               );
-            }
-            if (snapshot.hasError || !snapshot.hasData) {
-              return CatalogFirstPageError(
-                message: appText(
-                  context,
-                  english: 'Could not load seasons.',
-                  arabic: 'تعذر تحميل بيانات المواسم',
-                ),
-                onRetry: _refreshSeasons,
-              );
-            }
-
-            final data = snapshot.data!;
-            return Column(
-              children: [
-                _SeasonTabs(controller: _tabController),
-                Expanded(
-                  child: FocusContainedTabBarView(
-                    controller: _tabController,
-                    children: [
-                      for (var index = 0; index < 4; index++)
-                        LazyTabChild(
-                          controller: _tabController,
-                          index: index,
-                          builder: (context) => MouseDragRefreshIndicator(
-                            onRefresh: () =>
-                                _refreshSeasons(waitForArchive: index == 3),
-                            child: _tabBody(data, index),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
+            },
+          ),
         ),
       ),
     );

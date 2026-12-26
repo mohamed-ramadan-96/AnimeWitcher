@@ -293,6 +293,8 @@ class _DownloadProgressDialogState
                       const SizedBox(width: 8),
                     ],
                     TextButton(
+                      // Land on Close, not on Cancel-download.
+                      autofocus: true,
                       onPressed: _dismissOnce,
                       child: Text(l10n.close),
                     ),

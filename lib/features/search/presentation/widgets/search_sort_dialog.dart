@@ -156,6 +156,8 @@ class _SearchSortDialogState extends State<SearchSortDialog> {
                           children: [
                             for (final option in SearchSortOption.values)
                               RadioListTile<SearchSortOption>(
+                                // D-pad landing spot: the current sort.
+                                autofocus: option == _selected,
                                 value: option,
                                 title: Text(
                                   option.label(context),

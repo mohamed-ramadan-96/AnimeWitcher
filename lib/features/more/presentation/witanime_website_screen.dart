@@ -8,9 +8,12 @@ import '../../../core/extensions/providers/witanime_support_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/utils/localized_text.dart';
 import '../../../shared/widgets/app_page_header.dart';
+import '../../../shared/widgets/dpad_text_field_exit.dart';
 import '../../settings/presentation/widgets/settings_widgets.dart';
 import '../../settings/presentation/widgets/witanime_auth_webview_screen.dart';
 import 'more_sidebar_shell.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 class WitanimeWebsiteScreen extends StatelessWidget {
   const WitanimeWebsiteScreen({super.key, this.openLink});
@@ -198,93 +201,96 @@ class WitanimeWebsiteScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final embedded = MorePaneScope.of(context);
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppPageAppBar(
-        title: 'Witanime',
-        canPop: !embedded && Navigator.of(context).canPop(),
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          appPageHeaderContentTopInset(context) + 12,
-          16,
-          100,
+    return TvEntryFocus(
+      enabled: context.isTv && !embedded && Navigator.of(context).canPop(),
+      child: Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: AppPageAppBar(
+          title: 'Witanime',
+          canPop: !embedded && Navigator.of(context).canPop(),
         ),
-        children: [
-          _group(
-            context,
-            appText(
-              context,
-              english: 'Witanime account on the website',
-              arabic: 'حساب Witanime على الموقع',
-            ),
-            _account,
+        body: ListView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            appPageHeaderContentTopInset(context) + 12,
+            16,
+            100,
           ),
-          const SizedBox(height: 16),
-          _group(
-            context,
-            appText(context, english: 'Support', arabic: 'الدعم'),
-            _support,
-          ),
-          const SizedBox(height: 16),
-          SettingsGroup(
-            title: appText(
+          children: [
+            _group(
               context,
-              english: 'Support forms in the app',
-              arabic: 'نماذج الدعم داخل التطبيق',
+              appText(
+                context,
+                english: 'Witanime account on the website',
+                arabic: 'حساب Witanime على الموقع',
+              ),
+              _account,
             ),
-            children: [
-              SettingsTile(
-                icon: Icons.add_to_queue_rounded,
-                title: appText(
-                  context,
-                  english: 'Request anime in the app',
-                  arabic: 'طلب أنمي من التطبيق',
-                ),
-                onTap: () => _openSupportForm(
-                  context,
-                  path: '/request',
+            const SizedBox(height: 16),
+            _group(
+              context,
+              appText(context, english: 'Support', arabic: 'الدعم'),
+              _support,
+            ),
+            const SizedBox(height: 16),
+            SettingsGroup(
+              title: appText(
+                context,
+                english: 'Support forms in the app',
+                arabic: 'نماذج الدعم داخل التطبيق',
+              ),
+              children: [
+                SettingsTile(
+                  icon: Icons.add_to_queue_rounded,
                   title: appText(
                     context,
-                    english: 'Request anime',
-                    arabic: 'طلب أنمي',
+                    english: 'Request anime in the app',
+                    arabic: 'طلب أنمي من التطبيق',
                   ),
-                  primaryLabel: appText(
+                  onTap: () => _openSupportForm(
                     context,
-                    english: 'Anime title',
-                    arabic: 'اسم الأنمي',
+                    path: '/request',
+                    title: appText(
+                      context,
+                      english: 'Request anime',
+                      arabic: 'طلب أنمي',
+                    ),
+                    primaryLabel: appText(
+                      context,
+                      english: 'Anime title',
+                      arabic: 'اسم الأنمي',
+                    ),
+                    primaryKey: 'title',
                   ),
-                  primaryKey: 'title',
                 ),
-              ),
-              SettingsTile(
-                icon: Icons.support_agent_rounded,
-                title: appText(
-                  context,
-                  english: 'Contact support in the app',
-                  arabic: 'مراسلة الدعم من التطبيق',
-                ),
-                onTap: () => _openSupportForm(
-                  context,
-                  path: '/contact',
+                SettingsTile(
+                  icon: Icons.support_agent_rounded,
                   title: appText(
                     context,
-                    english: 'Contact Witanime',
-                    arabic: 'التواصل مع Witanime',
+                    english: 'Contact support in the app',
+                    arabic: 'مراسلة الدعم من التطبيق',
                   ),
-                  primaryLabel: appText(
+                  onTap: () => _openSupportForm(
                     context,
-                    english: 'Subject',
-                    arabic: 'الموضوع',
+                    path: '/contact',
+                    title: appText(
+                      context,
+                      english: 'Contact Witanime',
+                      arabic: 'التواصل مع Witanime',
+                    ),
+                    primaryLabel: appText(
+                      context,
+                      english: 'Subject',
+                      arabic: 'الموضوع',
+                    ),
+                    primaryKey: 'subject',
                   ),
-                  primaryKey: 'subject',
+                  isLast: true,
                 ),
-                isLast: true,
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -327,7 +333,9 @@ class _WitanimeSupportFormDialogState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
+            DpadExitFocus(
+              directional: true, builder: (focusNode) => TextField(
+              focusNode: focusNode,
               controller: _primaryController,
               enabled: !_submitting,
               decoration: InputDecoration(
@@ -335,8 +343,11 @@ class _WitanimeSupportFormDialogState
                 border: const OutlineInputBorder(),
               ),
             ),
+            ),
             const SizedBox(height: 10),
-            TextField(
+            DpadExitFocus(
+              multiline: true, escapeExits: true, builder: (focusNode) => TextField(
+              focusNode: focusNode,
               controller: _messageController,
               enabled: !_submitting,
               maxLines: 3,
@@ -349,11 +360,14 @@ class _WitanimeSupportFormDialogState
                 border: OutlineInputBorder(),
               ),
             ),
+            ),
           ],
         ),
       ),
       actions: [
         TextButton(
+          // D-pad landing spot; Up reaches the fields, no IME on open.
+          autofocus: true,
           onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: Text(appText(context, english: 'Cancel', arabic: 'إلغاء')),
         ),

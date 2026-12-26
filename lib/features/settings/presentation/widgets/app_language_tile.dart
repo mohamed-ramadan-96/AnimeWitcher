@@ -125,6 +125,8 @@ class AppLanguageSettingsTile extends ConsumerWidget {
                           'app-language-${choice.preference}',
                         ),
                         value: choice,
+                        // D-pad landing spot: the current language.
+                        autofocus: pending == choice,
                         enabled: !saving,
                         selected: pending == choice,
                         // Brand gold is a fill, not readable ink on cream.

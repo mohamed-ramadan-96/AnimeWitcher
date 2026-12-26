@@ -516,10 +516,14 @@ class DetailsDesktopHero extends ConsumerWidget {
     final artworkLabel = catalogDisplayTitle(context, displayItem);
     final artworkIsManga = manga;
     final artworkPlaceholder = colors.surfaceContainerHighest;
-    final poster = GestureDetector(
-      key: const ValueKey<String>('details-hero-poster'),
-      behavior: HitTestBehavior.opaque,
+    final poster = _FocusablePoster(
       onTap: onPosterTap,
+      label: artworkLabel,
+      borderRadius: BorderRadius.circular(compact ? 10 : 14),
+      child: GestureDetector(
+        key: const ValueKey<String>('details-hero-poster'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onPosterTap,
       child: Container(
         width: posterWidth,
         height: posterHeight,
@@ -568,6 +572,7 @@ class DetailsDesktopHero extends ConsumerWidget {
               posterWidth,
             ],
           ),
+        ),
         ),
       ),
     );
@@ -653,6 +658,67 @@ class DetailsDesktopHero extends ConsumerWidget {
         fontWeight: FontWeight.bold,
         height: 1.1,
         letterSpacing: -0.5,
+      ),
+    );
+  }
+}
+
+
+/// Makes the hero poster a D-pad stop: it was GestureDetector-only, so the
+/// artwork viewer behind it was unreachable by remote. Focus draws a ring
+/// over the poster (an InkWell overlay would paint under the opaque image)
+/// and Select/Enter/Space activate it; pointer taps are unchanged.
+class _FocusablePoster extends StatefulWidget {
+  const _FocusablePoster({
+    required this.onTap,
+    required this.label,
+    required this.borderRadius,
+    required this.child,
+  });
+
+  final VoidCallback? onTap;
+  final String label;
+  final BorderRadius borderRadius;
+  final Widget child;
+
+  @override
+  State<_FocusablePoster> createState() => _FocusablePosterState();
+}
+
+class _FocusablePosterState extends State<_FocusablePoster> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: widget.onTap != null,
+      label: widget.label,
+      child: Focus(
+        canRequestFocus: widget.onTap != null,
+        onFocusChange: (focused) {
+          if (focused != _focused) setState(() => _focused = focused);
+        },
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.select ||
+                  event.logicalKey == LogicalKeyboardKey.enter ||
+                  event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                  event.logicalKey == LogicalKeyboardKey.space)) {
+            widget.onTap?.call();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Container(
+          foregroundDecoration: _focused
+              ? BoxDecoration(
+                  borderRadius: widget.borderRadius,
+                  border: Border.all(color: colors.primary, width: 3),
+                )
+              : null,
+          child: widget.child,
+        ),
       ),
     );
   }

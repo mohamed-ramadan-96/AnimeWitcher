@@ -19,6 +19,8 @@ import '../../library/presentation/library_media_kind.dart';
 import '../../library/presentation/widgets/bookmarks_tab.dart'
     show openLibraryItem;
 import '../../library/presentation/widgets/library_selection_pane.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 class RecentWatchedScreen extends StatelessWidget {
   const RecentWatchedScreen({super.key});
@@ -26,15 +28,18 @@ class RecentWatchedScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final embedded = MorePaneScope.of(context);
-    return CatalogPage(
-      title: appText(
-        context,
-        english: 'Watch history',
-        arabic: 'آخر المشاهدات',
+    return TvEntryFocus(
+      enabled: context.isTv && !embedded && Navigator.of(context).canPop(),
+      child: CatalogPage(
+        title: appText(
+          context,
+          english: 'Watch history',
+          arabic: 'آخر المشاهدات',
+        ),
+        canPop: !embedded && Navigator.of(context).canPop(),
+        onBack: () => Navigator.of(context).maybePop(),
+        builder: (context, topInset) => RecentWatchedBody(topPadding: topInset),
       ),
-      canPop: !embedded && Navigator.of(context).canPop(),
-      onBack: () => Navigator.of(context).maybePop(),
-      builder: (context, topInset) => RecentWatchedBody(topPadding: topInset),
     );
   }
 }

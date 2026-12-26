@@ -54,6 +54,7 @@ import '../../../core/utils/layout_constants.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
 import '../../../core/providers/device_info_provider.dart';
 import 'widgets/news_section.dart';
+import '../../../shared/widgets/paged_rail.dart';
 import '../../../shared/widgets/taskbar_visibility.dart';
 
 import 'package:animewitcher/features/news/presentation/news_list_screen.dart';
@@ -63,6 +64,37 @@ import 'package:animewitcher/core/domain/entity/multimedia_item.dart';
 import 'package:animewitcher/features/search/data/mal_rankings.dart';
 import 'package:animewitcher/features/manga/presentation/manga_home_prefetch.dart';
 import 'package:animewitcher/core/utils/localized_text.dart';
+
+/// One stop-row in Home's TV D-pad sequence: the hero, a section header's
+/// actions, a whole rail, or a lone button (retry, refresh). Up/Down move
+/// row to row in visual order; Left/Right walk within a row. Geometric
+/// traversal skipped rows instead: the full-bleed hero rect overlaps the
+/// menu button, view-all sits at the far end edge, off-screen cached
+/// cards are candidates, and sections below the sliver cache are not
+/// built at all, so Down could jump straight to the dock.
+enum _HomeRowKind { hero, header, rail, single }
+
+class _HomeRow {
+  const _HomeRow({
+    required this.kind,
+    required this.key,
+    required this.rect,
+    required this.contentTop,
+    required this.nodes,
+  });
+
+  final _HomeRowKind kind;
+
+  /// Identity for remembering the last focused stop in the row: the
+  /// rail/header scope node, or the lone button's node.
+  final Object key;
+  final Rect rect;
+
+  /// [Rect.top] in scroll-content coordinates, stable across scrolling
+  /// while searching for a row that is not built yet.
+  final double contentTop;
+  final List<FocusNode> nodes;
+}
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -168,6 +200,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   late final AnimationController _refreshDismissalController;
   _HomeCatalogueLayout? _catalogueLayout;
 
+  // TV D-pad sequence (see _HomeRow). The menu button and hero anchor are
+  // owned here so Up/Down can move between them deterministically.
+  final _menuFocusNode = FocusNode(debugLabel: 'home menu button');
+  final _heroFocusNode = FocusNode(debugLabel: 'home hero');
+  final _heroScopeNode = FocusNode(
+    debugLabel: 'home hero scope',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  final _homeFocusScopeNode = FocusNode(
+    debugLabel: 'home tv focus scope',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  final _lastFocusedByRow = <Object, FocusNode>{};
+  bool _isTv = false;
+  bool _tvNavInFlight = false;
+
+  // Captured in build for the key handlers, which run outside it.
+  Size _viewportSize = Size.zero;
+
   @override
   bool get wantKeepAlive => true;
 
@@ -224,6 +277,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _prefetchTimer?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _menuFocusNode.dispose();
+    _heroFocusNode.dispose();
+    _heroScopeNode.dispose();
+    _homeFocusScopeNode.dispose();
     _refreshDismissalController.dispose();
     _showBottomFade.dispose();
     super.dispose();
@@ -357,6 +414,372 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return ref.read(homeDataProvider);
   }
 
+  // ---------------------------------------------------------------------------
+  // TV D-pad sequence: menu -> hero -> Play -> each section's header
+  // actions -> its rail -> next section ... Up retraces it. Left/Right
+  // walk within a rail (handled by PagedRail) or header row.
+  // ---------------------------------------------------------------------------
+
+  Rect? _focusRect(FocusNode node) {
+    final renderObject = node.context?.findRenderObject();
+    if (renderObject is RenderBox && renderObject.hasSize) {
+      return renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    }
+    return null;
+  }
+
+  List<_HomeRow> _collectHomeRows() {
+    final scrollOffset = _scrollController.hasClients
+        ? _scrollController.offset
+        : 0.0;
+    final rows = <_HomeRow>[];
+    final heroRect = _focusRect(_heroScopeNode) ?? _focusRect(_heroFocusNode);
+    if (heroRect != null &&
+        _heroFocusNode.context != null &&
+        _heroFocusNode.canRequestFocus) {
+      rows.add(
+        _HomeRow(
+          kind: _HomeRowKind.hero,
+          key: _heroScopeNode,
+          rect: heroRect,
+          contentTop: heroRect.top + scrollOffset,
+          nodes: [_heroFocusNode],
+        ),
+      );
+    }
+    final grouped = <Object, (_HomeRowKind, FocusNode, List<FocusNode>)>{};
+    for (final node in _homeFocusScopeNode.descendants) {
+      if (!node.canRequestFocus ||
+          node.skipTraversal ||
+          node == _menuFocusNode) {
+        continue;
+      }
+      FocusNode? scope;
+      var kind = _HomeRowKind.single;
+      var inHero = false;
+      for (final ancestor in node.ancestors) {
+        if (ancestor == _heroScopeNode) {
+          inHero = true;
+          break;
+        }
+        if (ancestor is PagedRailFocusScopeNode) {
+          scope = ancestor;
+          kind = _HomeRowKind.rail;
+          break;
+        }
+        if (ancestor is HomeSectionHeaderFocusScopeNode) {
+          scope = ancestor;
+          kind = _HomeRowKind.header;
+          break;
+        }
+        if (ancestor == _homeFocusScopeNode) break;
+      }
+      // Hero stops (anchor, Play) are one row, handled above.
+      if (inHero) continue;
+      final key = scope ?? node;
+      final group = grouped.putIfAbsent(
+        key,
+        () => (kind, scope ?? node, <FocusNode>[]),
+      );
+      group.$3.add(node);
+    }
+    for (final MapEntry(key: key, value: (kind, rectNode, nodes))
+        in grouped.entries) {
+      final rect = _focusRect(rectNode) ?? _focusRect(nodes.first);
+      if (rect == null || rect.isEmpty) continue;
+      rows.add(
+        _HomeRow(
+          kind: kind,
+          key: key,
+          rect: rect,
+          contentTop: rect.top + scrollOffset,
+          nodes: nodes,
+        ),
+      );
+    }
+    rows.sort((a, b) {
+      final byTop = a.contentTop.compareTo(b.contentTop);
+      return byTop != 0 ? byTop : a.rect.left.compareTo(b.rect.left);
+    });
+    return rows;
+  }
+
+  int _currentRowIndex(List<_HomeRow> rows, FocusNode primary) {
+    if (primary == _heroFocusNode ||
+        primary.ancestors.contains(_heroScopeNode)) {
+      return rows.indexWhere((row) => row.kind == _HomeRowKind.hero);
+    }
+    return rows.indexWhere((row) => row.nodes.contains(primary));
+  }
+
+  FocusNode? _heroPlayNode() {
+    for (final node in _heroScopeNode.descendants) {
+      if (node.canRequestFocus &&
+          !node.skipTraversal &&
+          node != _heroFocusNode) {
+        return node;
+      }
+    }
+    return null;
+  }
+
+  /// The stop to land on when entering [row]: the remembered stop if it
+  /// is still on screen horizontally, else a rail's first visible card
+  /// (Home shelves run right-to-left, so the rightmost visible card),
+  /// never a cached off-screen card or a card's nested icon action.
+  FocusNode _rowEntryNode(_HomeRow row, {required bool movingDown}) {
+    switch (row.kind) {
+      case _HomeRowKind.hero:
+        // Retrace: coming back up lands on Play, the hero's last stop.
+        return movingDown
+            ? _heroFocusNode
+            : (_heroPlayNode() ?? _heroFocusNode);
+      case _HomeRowKind.header:
+      case _HomeRowKind.single:
+        return row.nodes.first;
+      case _HomeRowKind.rail:
+        final width = _viewportSize.width;
+        bool visibleHorizontally(FocusNode node) {
+          final rect = _focusRect(node);
+          return rect != null && rect.right > 0 && rect.left < width;
+        }
+
+        final remembered = _lastFocusedByRow[row.key];
+        if (remembered != null &&
+            row.nodes.contains(remembered) &&
+            visibleHorizontally(remembered)) {
+          return remembered;
+        }
+        final rects = <FocusNode, Rect>{
+          for (final node in row.nodes)
+            if (_focusRect(node) case final rect?) node: rect,
+        };
+        bool isMainCard(FocusNode node) {
+          final rect = rects[node];
+          if (rect == null) return false;
+          return !rects.values.any(
+            (other) =>
+                other != rect &&
+                other.width * other.height > rect.width * rect.height &&
+                other.contains(rect.center),
+          );
+        }
+
+        final mainCards = row.nodes.where(isMainCard).toList();
+        final visible = mainCards.where(visibleHorizontally).toList();
+        final pool = visible.isNotEmpty
+            ? visible
+            : (mainCards.isNotEmpty ? mainCards : row.nodes);
+        pool.sort(
+          (a, b) => (rects[b]?.center.dx ?? 0).compareTo(
+            rects[a]?.center.dx ?? 0,
+          ),
+        );
+        return pool.first;
+    }
+  }
+
+  void _focusHomeRow(_HomeRow row, {required bool movingDown}) {
+    final node = _rowEntryNode(row, movingDown: movingDown);
+    node.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || node.context == null) return;
+      final rect = _focusRect(node);
+      if (rect == null) return;
+      final height = _viewportSize.height;
+      if (row.kind == _HomeRowKind.hero) {
+        // Scroll the whole hero back to the top, not Play to the top.
+        if ((row.rect.top < 0 || row.rect.bottom > height) &&
+            _heroScopeNode.context != null) {
+          Scrollable.ensureVisible(
+            _heroScopeNode.context!,
+            alignment: 0,
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      } else if (rect.top < 0 || rect.bottom > height) {
+        // CardsWrapper also centres its rail; this covers header actions
+        // and plain InkWell cards (news), which do not scroll themselves.
+        Scrollable.ensureVisible(
+          node.context!,
+          alignment: row.kind == _HomeRowKind.header ? 0.3 : 0.5,
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
+  /// The adjacent row is not built yet (below the sliver cache): scroll
+  /// toward it and retry, instead of letting Down jump to the dock or Up
+  /// jump to the hero past unbuilt sections.
+  Future<void> _scrollAndMoveHomeFocus({
+    required bool down,
+    required double fromContentTop,
+  }) async {
+    if (_tvNavInFlight) return;
+    _tvNavInFlight = true;
+    try {
+      for (var attempt = 0; attempt < 6; attempt++) {
+        if (!mounted || !_scrollController.hasClients) return;
+        final position = _scrollController.position;
+        final step = position.viewportDimension * 0.7;
+        final target = (position.pixels + (down ? step : -step)).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+        if ((target - position.pixels).abs() < 1) break;
+        await _scrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        );
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+        final rows = _collectHomeRows();
+        _HomeRow? next;
+        for (final row in rows) {
+          if (down
+              ? row.contentTop > fromContentTop + 1
+              : row.contentTop < fromContentTop - 1) {
+            next = row;
+            if (down) break;
+          }
+        }
+        if (next != null) {
+          _focusHomeRow(next, movingDown: down);
+          return;
+        }
+      }
+      // Scrolled to the limit and no further row exists: Up lands on the
+      // menu button, Down falls through to the dock geometrically.
+      if (!mounted) return;
+      if (down) {
+        FocusManager.instance.primaryFocus?.focusInDirection(
+          TraversalDirection.down,
+        );
+      } else {
+        _menuFocusNode.requestFocus();
+      }
+    } finally {
+      _tvNavInFlight = false;
+    }
+  }
+
+  void _moveHomeFocus({required bool down}) {
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null) return;
+    final rows = _collectHomeRows();
+    final index = _currentRowIndex(rows, primary);
+    if (index < 0) return;
+    final current = rows[index];
+    if (current.nodes.contains(primary)) {
+      _lastFocusedByRow[current.key] = primary;
+    }
+    final targetIndex = index + (down ? 1 : -1);
+    if (targetIndex >= 0 && targetIndex < rows.length) {
+      _focusHomeRow(rows[targetIndex], movingDown: down);
+      return;
+    }
+    if (!down) {
+      // Above the first row is the menu button (the hero's own Up also
+      // lands there); scroll-reveal only if sections above are unbuilt.
+      if (_scrollController.hasClients &&
+          _scrollController.offset >
+              _scrollController.position.minScrollExtent + 1 &&
+          current.kind != _HomeRowKind.hero) {
+        _scrollAndMoveHomeFocus(
+          down: false,
+          fromContentTop: current.contentTop,
+        ).ignore();
+      } else {
+        _menuFocusNode.requestFocus();
+      }
+      return;
+    }
+    if (_scrollController.hasClients &&
+        _scrollController.offset <
+            _scrollController.position.maxScrollExtent - 1) {
+      _scrollAndMoveHomeFocus(
+        down: true,
+        fromContentTop: current.contentTop,
+      ).ignore();
+    } else {
+      // Last row at the bottom: geometric Down reaches the dock, whose
+      // Up returns here.
+      primary.focusInDirection(TraversalDirection.down);
+    }
+  }
+
+  void _focusFirstHomeRow() {
+    final rows = _collectHomeRows();
+    if (rows.isNotEmpty) {
+      _focusHomeRow(rows.first, movingDown: true);
+    } else if (_scrollController.hasClients &&
+        _scrollController.offset <
+            _scrollController.position.maxScrollExtent - 1) {
+      _scrollAndMoveHomeFocus(down: true, fromContentTop: -double.infinity)
+          .ignore();
+    } else {
+      _menuFocusNode.focusInDirection(TraversalDirection.down);
+    }
+  }
+
+  KeyEventResult _onHomeKeyEvent(FocusNode _, KeyEvent event) {
+    if (!_isTv || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null) return KeyEventResult.ignored;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        if (primary == _menuFocusNode) {
+          _focusFirstHomeRow();
+        } else {
+          _moveHomeFocus(down: true);
+        }
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowUp:
+        if (primary != _menuFocusNode) _moveHomeFocus(down: false);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowLeft:
+      case LogicalKeyboardKey.arrowRight:
+        final arrowLeft = event.logicalKey == LogicalKeyboardKey.arrowLeft;
+        if (primary == _menuFocusNode) {
+          // The menu button sits at the top-left; Right enters content.
+          if (!arrowLeft) _focusFirstHomeRow();
+          return KeyEventResult.handled;
+        }
+        // Rails walk their own stops in PagedRail before this handler
+        // runs; this covers header actions and any rail whose TV
+        // heuristic disagreed with the device profile. Either way the
+        // key is consumed so focus cannot jump rows sideways.
+        final rows = _collectHomeRows();
+        final index = _currentRowIndex(rows, primary);
+        if (index >= 0) {
+          final row = rows[index];
+          if (row.kind == _HomeRowKind.header ||
+              row.kind == _HomeRowKind.rail) {
+            final sorted = [...row.nodes]
+              ..sort(
+                (a, b) => (_focusRect(a)?.center.dx ?? 0).compareTo(
+                  _focusRect(b)?.center.dx ?? 0,
+                ),
+              );
+            final at = sorted.indexOf(primary);
+            final next = at + (arrowLeft ? -1 : 1);
+            if (at >= 0 && next >= 0 && next < sorted.length) {
+              sorted[next].requestFocus();
+            }
+          }
+        }
+        return KeyEventResult.handled;
+      default:
+        return KeyEventResult.ignored;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -381,6 +804,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         return profile?.isTv == true || profile?.isLargeScreen == true;
       }),
     );
+    final isTvProfile = ref.watch(
+      deviceProfileProvider.select(
+        (state) => state.asData?.value.isTv ?? false,
+      ),
+    );
+    _isTv = isTvProfile || context.isTv;
+    _viewportSize = MediaQuery.sizeOf(context);
     final isWidescreen =
         hasLargeDeviceProfile || context.isTv || context.isTabletOrLarger;
 
@@ -389,25 +819,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       child: Scaffold(
         // The theme's page colour, so the amber theme reaches home too.
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: _buildBody(
-                context,
-                homeDataAsync,
-                hasContinueWatching: hasContinueWatching,
-                showNewsOnHome: showNewsOnHome,
-                isWidescreen: isWidescreen,
+        body: Focus(
+          focusNode: _homeFocusScopeNode,
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: _onHomeKeyEvent,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: _buildBody(
+                  context,
+                  homeDataAsync,
+                  hasContinueWatching: hasContinueWatching,
+                  showNewsOnHome: showNewsOnHome,
+                  isWidescreen: isWidescreen,
+                ),
               ),
-            ),
-            // The side menu's button, over the artwork in the corner the
-            // menu comes from; nothing in the other layouts.
-            Positioned(
-              top: MediaQuery.viewPaddingOf(context).top + 8,
-              left: 12,
-              child: const AppSideMenuButton(overArtwork: true),
-            ),
-          ],
+              // The side menu's button, over the artwork in the corner the
+              // menu comes from; nothing in the other layouts. On TV it is
+              // the first stop of the D-pad sequence: Up from the hero
+              // lands here, Down returns to the hero/content.
+              Positioned(
+                top: MediaQuery.viewPaddingOf(context).top + 8,
+                left: 12,
+                child: AppSideMenuButton(
+                  overArtwork: true,
+                  isTv: _isTv,
+                  focusNode: _menuFocusNode,
+                  onNavigateDown: _focusFirstHomeRow,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -642,6 +1085,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return rails;
   }
 
+  Widget _buildHero({
+    required List<MultimediaItem> movies,
+    required ScrollController? scrollController,
+  }) {
+    return Focus(
+      focusNode: _heroScopeNode,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: HomeHeroCarousel(
+        movies: movies,
+        scrollController: scrollController,
+        focusNode: _heroFocusNode,
+        onTap: (item) => item.openDetails(context),
+        onPlay: (item) => item.openDetails(context, autoPlay: true),
+        onNavigateUp: () => _menuFocusNode.requestFocus(),
+        onNavigateDown: () => _moveHomeFocus(down: true),
+      ),
+    );
+  }
+
   Widget _buildBody(
     BuildContext context,
     HomeState state, {
@@ -848,11 +1311,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             final leading = builders.isEmpty;
             builders.add((
               id,
-              (context) => HomeHeroCarousel(
+              (context) => _buildHero(
                 movies: items,
                 scrollController: leading ? _scrollController : null,
-                onTap: (item) => item.openDetails(context),
-                onPlay: (item) => item.openDetails(context, autoPlay: true),
               ),
             ));
           } else {
@@ -1098,13 +1559,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           slivers: [
             if (heroMovies != null)
               SliverToBoxAdapter(
-                child: HomeHeroCarousel(
+                child: _buildHero(
                   movies: heroMovies,
                   scrollController: _scrollController,
-                  onTap: (item) {
-                    item.openDetails(context);
-                  },
-                  onPlay: (item) => item.openDetails(context, autoPlay: true),
                 ),
               )
             else if (!isWidescreen)

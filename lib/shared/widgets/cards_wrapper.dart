@@ -20,6 +20,11 @@ class CardsWrapper extends StatefulWidget {
   /// when their first ScaleTransition is installed.
   final bool retainChildOnScale;
   final bool autoFocus;
+
+  /// False removes the card itself from D-pad/keyboard traversal while
+  /// keeping taps and any focusable children. The TV hero uses this: the
+  /// carousel anchor is its one stop, not the full-bleed slide under it.
+  final bool focusable;
   final BorderRadius? borderRadius;
   final FocusNode? focusNode;
   final CardFlightSourceRegistry? flightSourceRegistry;
@@ -35,6 +40,7 @@ class CardsWrapper extends StatefulWidget {
     this.openWithCardFlight = true,
     this.retainChildOnScale = false,
     this.autoFocus = false,
+    this.focusable = true,
     this.borderRadius,
     this.focusNode,
     this.flightSourceRegistry,
@@ -114,10 +120,12 @@ class _CardsWrapperState extends State<CardsWrapper>
 
   void _updateAnimation() {
     // In D-pad/keyboard mode the border+glow is the focus indicator; skip scale
-    // to prevent edge items from overflowing the viewport.
+    // to prevent edge items from overflowing the viewport. On TV skip it
+    // entirely, hover included: scaling a poster re-rasters it on every
+    // focus move on a weak GPU, and the focus ring already marks the card.
     final isDpad =
         FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
-    final shouldScale = _isHovered || (_isFocused && !isDpad);
+    final shouldScale = !_isTv && (_isHovered || (_isFocused && !isDpad));
     // Fixed-size banners still pause on hover. Inserting a no-op scale
     // transition here would remount their Play button on first entry.
     if (shouldScale && widget.scaleFactor != 1) {
@@ -225,7 +233,10 @@ class _CardsWrapperState extends State<CardsWrapper>
         _isFocused &&
             FocusManager.instance.highlightMode ==
                 FocusHighlightMode.traditional
-        ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2)
+        ? Border.all(
+            color: Theme.of(context).colorScheme.primary,
+            width: _isTv ? 3 : 2,
+          )
         : null,
   );
 
@@ -244,6 +255,8 @@ class _CardsWrapperState extends State<CardsWrapper>
     _isTv = context.isTv;
     final controls = Focus(
       focusNode: _node,
+      canRequestFocus: widget.focusable,
+      skipTraversal: !widget.focusable,
       onFocusChange: _onFocusChange,
       onKeyEvent: (node, event) {
         final contextAction = widget.onKeyboardContextAction;

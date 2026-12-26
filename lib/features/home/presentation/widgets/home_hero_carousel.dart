@@ -50,6 +50,13 @@ class HomeHeroCarousel extends ConsumerStatefulWidget {
   final void Function(MultimediaItem)? onPlay;
   final VoidCallback? onNavigateUp;
 
+  /// Down from the hero's last stop (Play on TV, otherwise the anchor):
+  /// Home moves focus to the next row in its D-pad sequence.
+  final VoidCallback? onNavigateDown;
+
+  /// Owned by Home when it coordinates the hero into its D-pad sequence.
+  final FocusNode? focusNode;
+
   /// Called once after initState with the internal [HeroCarouselController]
   /// so the parent can drive prev/next from an external UI (e.g. header arrows).
   final void Function(HeroCarouselController controller)? onControllerReady;
@@ -61,6 +68,8 @@ class HomeHeroCarousel extends ConsumerStatefulWidget {
     this.onTap,
     this.onPlay,
     this.onNavigateUp,
+    this.onNavigateDown,
+    this.focusNode,
     this.onControllerReady,
   });
 
@@ -72,6 +81,10 @@ class HomeHeroCarousel extends ConsumerStatefulWidget {
 // they're const-constructible and stable across rebuilds.
 class _CarouselUpIntent extends Intent {
   const _CarouselUpIntent();
+}
+
+class _CarouselDownIntent extends Intent {
+  const _CarouselDownIntent();
 }
 
 class _CarouselPrevIntent extends Intent {
@@ -91,7 +104,14 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
   // Single anchor focus node so the carousel acts as ONE focus target on TV/
   // keyboard. Otherwise each slide is independently focusable and pages cause
   // focus to drop into the next row when slides unmount.
-  final FocusNode _carouselFocusNode = FocusNode(debugLabel: 'carousel_anchor');
+  final FocusNode _ownCarouselFocusNode = FocusNode(
+    debugLabel: 'carousel_anchor',
+  );
+  FocusNode get _carouselFocusNode =>
+      widget.focusNode ?? _ownCarouselFocusNode;
+
+  // Captured in build for the shortcut actions, which run outside it.
+  bool _isTv = false;
   bool _isFocusHighlighted = false;
   bool _carouselHasFocus = false;
   bool _pointerHovering = false;
@@ -376,8 +396,29 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
     widget.scrollController?.removeListener(_onParentScroll);
     _scrollOffset.dispose();
     _currentIndexNotifier.dispose();
-    _carouselFocusNode.dispose();
+    _ownCarouselFocusNode.dispose();
     super.dispose();
+  }
+
+  /// Down from the anchor lands on Play, the hero's second TV stop. The
+  /// slide itself and the edge arrows are excluded from traversal on TV,
+  /// so Play is the only small focusable descendant; the full-bleed slide
+  /// rect is rejected in case the TV profile resolved after mount.
+  bool _focusPlay() {
+    final anchorContext = _carouselFocusNode.context;
+    final anchorObject = anchorContext?.findRenderObject();
+    final anchorWidth = anchorObject is RenderBox && anchorObject.hasSize
+        ? anchorObject.size.width
+        : double.infinity;
+    for (final node in _carouselFocusNode.descendants) {
+      if (!node.canRequestFocus || node.skipTraversal) continue;
+      final renderObject = node.context?.findRenderObject();
+      if (renderObject is! RenderBox || !renderObject.hasSize) continue;
+      if (renderObject.size.width >= anchorWidth * 0.9) continue;
+      node.requestFocus();
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -391,6 +432,7 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
         (state) => state.asData?.value.isTv ?? fallbackTv,
       ),
     );
+    _isTv = isTv;
 
     return HomeHeroFrame(
       builder: (context, heroHeight) => VisibilityDetector(
@@ -440,6 +482,8 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
               SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
               SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
               SingleActivator(LogicalKeyboardKey.arrowUp): _CarouselUpIntent(),
+              SingleActivator(LogicalKeyboardKey.arrowDown):
+                  _CarouselDownIntent(),
               SingleActivator(LogicalKeyboardKey.arrowLeft):
                   _CarouselPrevIntent(),
               SingleActivator(LogicalKeyboardKey.arrowRight):
@@ -454,7 +498,29 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
               ),
               _CarouselUpIntent: CallbackAction<_CarouselUpIntent>(
                 onInvoke: (_) {
-                  widget.onNavigateUp?.call();
+                  // Home wires this to the top-left menu button, which
+                  // geometric traversal cannot reach from the full-bleed
+                  // hero rect that overlaps it.
+                  final onNavigateUp = widget.onNavigateUp;
+                  if (onNavigateUp != null) {
+                    onNavigateUp();
+                  } else {
+                    _carouselFocusNode.focusInDirection(
+                      TraversalDirection.up,
+                    );
+                  }
+                  return null;
+                },
+              ),
+              _CarouselDownIntent: CallbackAction<_CarouselDownIntent>(
+                onInvoke: (_) {
+                  if (_isTv) {
+                    if (!_focusPlay()) widget.onNavigateDown?.call();
+                  } else {
+                    _carouselFocusNode.focusInDirection(
+                      TraversalDirection.down,
+                    );
+                  }
                   return null;
                 },
               ),
@@ -560,16 +626,21 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
         children: [
           _buildCarouselStack(height, isDesktop: isDesktop),
           if (widget.movies.length > 1) ...[
+            // On TV Left/Right on the anchor already change the slide, so
+            // the arrows are not separate remote stops; taps still work.
             Positioned(
               left: 8,
               top: 0,
               bottom: 0,
               child: Center(
-                child: _HeroEdgeArrow(
-                  icon: Icons.chevron_left_rounded,
-                  tooltip: MaterialLocalizations.of(context)
-                      .previousPageTooltip,
-                  onTap: _goToPreviousSlide,
+                child: ExcludeFocus(
+                  excluding: _isTv,
+                  child: _HeroEdgeArrow(
+                    icon: Icons.chevron_left_rounded,
+                    tooltip: MaterialLocalizations.of(context)
+                        .previousPageTooltip,
+                    onTap: _goToPreviousSlide,
+                  ),
                 ),
               ),
             ),
@@ -578,10 +649,13 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
               top: 0,
               bottom: 0,
               child: Center(
-                child: _HeroEdgeArrow(
-                  icon: Icons.chevron_right_rounded,
-                  tooltip: MaterialLocalizations.of(context).nextPageTooltip,
-                  onTap: _goToNextSlide,
+                child: ExcludeFocus(
+                  excluding: _isTv,
+                  child: _HeroEdgeArrow(
+                    icon: Icons.chevron_right_rounded,
+                    tooltip: MaterialLocalizations.of(context).nextPageTooltip,
+                    onTap: _goToNextSlide,
+                  ),
                 ),
               ),
             ),
@@ -760,6 +834,10 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
 
     return CardsWrapper(
       key: slideKey,
+      // The anchor is the hero's TV stop; a second full-bleed focus rect
+      // under it made Down/Up land on the slide instead of leaving the
+      // hero. Play inside stays reachable. Desktop/phone unchanged.
+      focusable: !_isTv,
       scaleFactor: 1.0,
       onTap: () {
         if (widget.onTap != null) {
@@ -1135,50 +1213,37 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
       children: [
         // White, and the only filled thing on the artwork: it is what the
         // banner is advertising.
-        Semantics(
-          container: true,
-          button: true,
-          label: title,
-          child: Material(
-            color: const Color(0xFFF2F3F5),
-            borderRadius: BorderRadius.circular(24),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => CardFlight.run(
-                context
-                        .findAncestorStateOfType<State<CardsWrapper>>()
-                        ?.context ??
-                    context,
-                () => _startWatching(context, movie),
-                identity: movie.url,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 12,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.play_arrow_rounded,
-                      size: 22,
-                      color: Color(0xFF101114),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      l10n.play,
-                      style: const TextStyle(
-                        color: Color(0xFF101114),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+        _HeroPlayButton(
+          title: title,
+          label: l10n.play,
+          isTv: _isTv,
+          onTap: () => CardFlight.run(
+            context
+                    .findAncestorStateOfType<State<CardsWrapper>>()
+                    ?.context ??
+                context,
+            () => _startWatching(context, movie),
+            identity: movie.url,
           ),
+          // On TV Play is the hero's second stop: Up returns to the
+          // anchor, Down leaves the hero, Left/Right change the slide
+          // from the anchor so focus survives the slide swap. Without
+          // these, arrows bubbled to the carousel shortcuts and Up
+          // jumped straight to the menu button.
+          onArrowUp: _isTv ? () => _carouselFocusNode.requestFocus() : null,
+          onArrowDown: _isTv ? widget.onNavigateDown : null,
+          onArrowLeft: _isTv
+              ? () {
+                  _carouselFocusNode.requestFocus();
+                  _goToPreviousSlide();
+                }
+              : null,
+          onArrowRight: _isTv
+              ? () {
+                  _carouselFocusNode.requestFocus();
+                  _goToNextSlide();
+                }
+              : null,
         ),
         if (malMean != null)
           Row(
@@ -1288,6 +1353,111 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
           fontWeight: FontWeight.w600,
           height: 1.2,
           shadows: [Shadow(color: Colors.black, blurRadius: 10)],
+        ),
+      ),
+    );
+  }
+}
+
+/// The hero's Play pill. On TV it is a remote stop with a visible ring
+/// and explicit arrow handling; elsewhere it is the plain pill it was.
+class _HeroPlayButton extends StatefulWidget {
+  const _HeroPlayButton({
+    required this.title,
+    required this.label,
+    required this.isTv,
+    required this.onTap,
+    this.onArrowUp,
+    this.onArrowDown,
+    this.onArrowLeft,
+    this.onArrowRight,
+  });
+
+  final String title;
+  final String label;
+  final bool isTv;
+  final VoidCallback onTap;
+  final VoidCallback? onArrowUp;
+  final VoidCallback? onArrowDown;
+  final VoidCallback? onArrowLeft;
+  final VoidCallback? onArrowRight;
+
+  @override
+  State<_HeroPlayButton> createState() => _HeroPlayButtonState();
+}
+
+class _HeroPlayButtonState extends State<_HeroPlayButton> {
+  bool _isFocused = false;
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final action = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => widget.onArrowUp,
+      LogicalKeyboardKey.arrowDown => widget.onArrowDown,
+      LogicalKeyboardKey.arrowLeft => widget.onArrowLeft,
+      LogicalKeyboardKey.arrowRight => widget.onArrowRight,
+      _ => null,
+    };
+    if (action == null) return KeyEventResult.ignored;
+    action();
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final showRing = widget.isTv && _isFocused;
+    return Semantics(
+      container: true,
+      button: true,
+      label: widget.title,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onKey,
+        child: Material(
+          color: const Color(0xFFF2F3F5),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: showRing
+                ? BorderSide(color: primary, width: 3)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            focusColor: widget.isTv
+                ? primary.withValues(alpha: 0.18)
+                : null,
+            onFocusChange: (focused) => setState(() => _isFocused = focused),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 22,
+                vertical: 12,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.play_arrow_rounded,
+                    size: 22,
+                    color: Color(0xFF101114),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    widget.label,
+                    style: const TextStyle(
+                      color: Color(0xFF101114),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

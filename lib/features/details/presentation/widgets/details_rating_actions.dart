@@ -6,6 +6,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:animewitcher/core/utils/localized_text.dart';
+import '../../../../shared/widgets/interface_effects_scope.dart';
 
 import '../../../../core/account/account_providers.dart';
 import '../../../../core/account/anime3rb_account_service.dart';
@@ -170,12 +171,26 @@ Future<int?> showAnimeRatingDialog(
             content: ClipRRect(
               borderRadius: BorderRadius.circular(20),
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                // Respect the interface-blur option like the header/dock;
+                // with blur off the panel goes more opaque instead so the
+                // score stays legible.
+                filter: ImageFilter.blur(
+                  sigmaX: InterfaceEffectsScope.blurEnabledOf(context)
+                      ? 18
+                      : 0,
+                  sigmaY: InterfaceEffectsScope.blurEnabledOf(context)
+                      ? 18
+                      : 0,
+                ),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: colors.surfaceContainerHighest.withValues(
                       // Keep the score legible over both bright and dark covers.
-                      alpha: colors.brightness == Brightness.light ? 0.9 : 0.75,
+                      alpha: !InterfaceEffectsScope.blurEnabledOf(context)
+                          ? 0.94
+                          : colors.brightness == Brightness.light
+                          ? 0.9
+                          : 0.75,
                     ),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
@@ -332,6 +347,8 @@ Widget _ratingDialogBody(
           ),
         ),
       TextButton(
+        // D-pad landing spot; Up reaches the stars.
+        autofocus: true,
         style: TextButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           minimumSize: const Size(0, 44),

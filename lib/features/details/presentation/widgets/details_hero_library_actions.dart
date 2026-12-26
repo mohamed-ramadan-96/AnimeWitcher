@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/storage/library_category.dart';
 import '../../../../core/utils/localized_text.dart';
+import '../../../../shared/widgets/animated_sort_menu_button.dart';
 import '../../../../shared/widgets/apple_liquid_glass.dart';
 import 'details_hero_actions.dart';
 
@@ -135,19 +136,29 @@ class DetailsHeroLibraryMenu extends StatelessWidget {
       shape: const RoundedRectangleBorder(),
       enabled: onPick != null,
       onSelected: onPick,
-      itemBuilder: (menuContext) => [
-        PopupMenuItem<String>(
-          enabled: false,
-          padding: EdgeInsets.zero,
-          child: BlurredMenuPanel(
-            items: menuItems(),
-            selectedValue: selectedList ?? '',
-            tint: colors.onSurface,
-            fallbackIcon: Icons.bookmark_border_rounded,
-            onPick: (value) => Navigator.of(menuContext).pop(value),
+      itemBuilder: (menuContext) {
+        final items = menuItems();
+        return [
+          PopupMenuItem<String>(
+            enabled: false,
+            padding: EdgeInsets.zero,
+            // The panel is one custom entry; land focus on its selected
+            // row instead of leaving it on the pill behind the menu.
+            child: PopupPanelFocus(
+              preferredIndex: items.indexWhere(
+                (item) => item.value == selectedList,
+              ),
+              child: BlurredMenuPanel(
+                items: items,
+                selectedValue: selectedList ?? '',
+                tint: colors.onSurface,
+                fallbackIcon: Icons.bookmark_border_rounded,
+                onPick: (value) => Navigator.of(menuContext).pop(value),
+              ),
+            ),
           ),
-        ),
-      ],
+        ];
+      },
       child: DetailsHeroPill(
         fallbackColor: fallbackColor,
         readableLabel: readableLabel,

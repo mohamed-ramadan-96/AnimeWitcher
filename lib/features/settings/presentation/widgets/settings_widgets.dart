@@ -140,49 +140,56 @@ class SettingsChoices<T> extends StatelessWidget {
           for (final (index, value) in values.indexed)
             FocusTraversalOrder(
               order: NumericFocusOrder(index.toDouble()),
-              child: ChoiceChip(
-                avatar: _swatch(value, swatchBorder),
-                avatarBoxConstraints: _appearance
-                    ? const BoxConstraints.tightFor(
-                        width: swatchSlot,
-                        height: swatchSlot,
-                      )
-                    : null,
-                label: labelWidth == null
-                    ? Text(label(value))
-                    : ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: labelWidth),
-                        child: Builder(
-                          builder: (context) => DefaultTextStyle(
-                            // Preserve the chip's own selected/unselected colours
-                            // but let the label wrap instead of fading at one line.
-                            style: DefaultTextStyle.of(context).style,
-                            child: Text(label(value)),
+              child: _FocusSideChip(
+                builder: (focused) => ChoiceChip(
+                  avatar: _swatch(value, swatchBorder),
+                  avatarBoxConstraints: _appearance
+                      ? const BoxConstraints.tightFor(
+                          width: swatchSlot,
+                          height: swatchSlot,
+                        )
+                      : null,
+                  label: labelWidth == null
+                      ? Text(label(value))
+                      : ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: labelWidth),
+                          child: Builder(
+                            builder: (context) => DefaultTextStyle(
+                              // Preserve the chip's own selected/unselected colours
+                              // but let the label wrap instead of fading at one line.
+                              style: DefaultTextStyle.of(context).style,
+                              child: Text(label(value)),
+                            ),
                           ),
                         ),
-                      ),
-                labelPadding: _appearance ? appearanceLabelPadding : null,
-                materialTapTargetSize: _appearance
-                    ? MaterialTapTargetSize.padded
-                    : null,
-                visualDensity: _appearance ? VisualDensity.standard : null,
-                selected: value == selected,
-                onSelected: enabled ? (_) => onSelected(value) : null,
-                showCheckmark: false,
-                backgroundColor: background,
-                selectedColor: colors.primary,
-                labelStyle: TextStyle(
-                  color: value == selected ? selectedLabel : labelColor,
-                  fontFamily: _onboarding
-                      ? null
-                      : theme.textTheme.labelLarge?.fontFamily,
-                  fontWeight: FontWeight.w700,
+                  labelPadding: _appearance ? appearanceLabelPadding : null,
+                  materialTapTargetSize: _appearance
+                      ? MaterialTapTargetSize.padded
+                      : null,
+                  visualDensity: _appearance ? VisualDensity.standard : null,
+                  selected: value == selected,
+                  onSelected: enabled ? (_) => onSelected(value) : null,
+                  showCheckmark: false,
+                  backgroundColor: background,
+                  selectedColor: colors.primary,
+                  labelStyle: TextStyle(
+                    color: value == selected ? selectedLabel : labelColor,
+                    fontFamily: _onboarding
+                        ? null
+                        : theme.textTheme.labelLarge?.fontFamily,
+                    fontWeight: FontWeight.w700,
+                  ),
+                    // Selected chips are filled primary, so the theme's
+                  // primary focus overlay is invisible on them; the ring
+                  // is the focus indicator there.
+                  side: focused
+                      ? BorderSide(color: colors.onSurface, width: 2)
+                      : BorderSide.none,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  padding: padding,
                 ),
-                side: BorderSide.none,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                padding: padding,
               ),
             ),
         ],
@@ -663,4 +670,33 @@ class SettingsSaveFeedback extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       buildSettingsSaveFeedback(context, failed: failed);
+}
+
+
+/// Rebuilds its chip with a visible side while focus is inside it. The
+/// observer node never takes focus itself, so traversal is unchanged.
+class _FocusSideChip extends StatefulWidget {
+  const _FocusSideChip({required this.builder});
+
+  final Widget Function(bool focused) builder;
+
+  @override
+  State<_FocusSideChip> createState() => _FocusSideChipState();
+}
+
+class _FocusSideChipState extends State<_FocusSideChip> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onFocusChange: (focused) {
+        if (focused != _focused) setState(() => _focused = focused);
+      },
+      child: widget.builder(_focused),
+    );
+  }
 }

@@ -255,9 +255,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       return true;
     }
     final result = _firstResultFocusNode;
-    if (result.context == null || !result.canRequestFocus) return false;
-    result.requestFocus();
-    return true;
+    if (result.context != null && result.canRequestFocus) {
+      result.requestFocus();
+      return true;
+    }
+    // No results to land on: the status action below (clear filters, retry,
+    // load more) is the next stop. Without this, Down dies on the caret and
+    // that button is unreachable by remote.
+    final primary = FocusManager.instance.primaryFocus;
+    return primary != null &&
+        primary.focusInDirection(TraversalDirection.down);
   }
 
   void _requestSearchFocus() {
@@ -1868,6 +1875,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ),
         actions: [
           TextButton(
+            // D-pad landing spot; clearing history must not be the button
+            // a stray OK press hits.
+            autofocus: true,
             onPressed: () => Navigator.pop(context, false),
             child: Text(l10n.cancel),
           ),
@@ -2121,6 +2131,13 @@ class _ActiveSearchFilterChips extends StatelessWidget {
                           ),
                           IconButton(
                             focusNode: index == 0 ? firstChipFocusNode : null,
+                            // The chip is filled primary, so the theme's
+                            // primary focus overlay would be invisible on it.
+                            style: IconButton.styleFrom(
+                              overlayColor: colors.onPrimary.withValues(
+                                alpha: 0.35,
+                              ),
+                            ),
                             visualDensity: VisualDensity.standard,
                             constraints: const BoxConstraints(
                               minWidth: 44,

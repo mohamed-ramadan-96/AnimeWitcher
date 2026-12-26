@@ -24,6 +24,8 @@ import '../../../shared/widgets/multimedia_card.dart' show MultimediaCardLayout;
 import 'more_catalog_card.dart';
 import 'more_catalog_feedback.dart';
 import 'more_catalog_grid_layout.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 String broadcastScheduleTitle(BuildContext context) =>
     appText(context, english: 'Episode schedule', arabic: 'جدول البث');
@@ -301,34 +303,37 @@ class _BroadcastScheduleScreenState
     });
 
     final colors = Theme.of(context).colorScheme;
-    return buildMoreCatalogTabs(
-      context,
-      title: broadcastScheduleTitle(context),
-      // Brand gold is a fill, not a readable foreground on the cream theme.
-      selectedTabColor: colors.brightness == Brightness.light
-          ? colors.onPrimaryFixedVariant
-          : null,
-      controller: _tabController,
-      tabLabels: animeWitcherBroadcastDays.map(
-        (day) => _displayDay(context, day),
-      ),
-      fitTabLabelHeight: true,
-      fitHeaderTitleHeight: true,
-      tabChildren: () => [
-        for (final day in animeWitcherBroadcastDays)
-          // A hidden request may finish while another day is in
-          // view. Update only its pane, not the visible grid/cards.
-          ValueListenableBuilder<_BroadcastScheduleDayState>(
-            valueListenable: _dayStates[day]!,
-            builder: (context, state, _) => _ScheduleDayBody(
-              day: day,
-              state: state,
-              onRefresh: () => _loadDay(day, refresh: true),
-              onLoadMore: () => _loadDay(day, refresh: false),
-              onRetryAppend: () => _loadDay(day, refresh: false, retry: true),
+    return TvEntryFocus(
+      enabled: context.isTv && Navigator.of(context).canPop(),
+      child: buildMoreCatalogTabs(
+        context,
+        title: broadcastScheduleTitle(context),
+        // Brand gold is a fill, not a readable foreground on the cream theme.
+        selectedTabColor: colors.brightness == Brightness.light
+            ? colors.onPrimaryFixedVariant
+            : null,
+        controller: _tabController,
+        tabLabels: animeWitcherBroadcastDays.map(
+          (day) => _displayDay(context, day),
+        ),
+        fitTabLabelHeight: true,
+        fitHeaderTitleHeight: true,
+        tabChildren: () => [
+          for (final day in animeWitcherBroadcastDays)
+            // A hidden request may finish while another day is in
+            // view. Update only its pane, not the visible grid/cards.
+            ValueListenableBuilder<_BroadcastScheduleDayState>(
+              valueListenable: _dayStates[day]!,
+              builder: (context, state, _) => _ScheduleDayBody(
+                day: day,
+                state: state,
+                onRefresh: () => _loadDay(day, refresh: true),
+                onLoadMore: () => _loadDay(day, refresh: false),
+                onRetryAppend: () => _loadDay(day, refresh: false, retry: true),
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

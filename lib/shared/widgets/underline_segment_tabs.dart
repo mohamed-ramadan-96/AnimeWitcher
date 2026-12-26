@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_layout_style.dart';
+import '../../core/utils/responsive_breakpoints.dart';
 
 /// One tab for [FilterStyleTabBar], matching search-filter icon+label tabs.
 class FilterStyleTab extends StatelessWidget {
@@ -148,6 +149,16 @@ class FilterStyleTabBar extends StatelessWidget implements PreferredSizeWidget {
       indicatorColor: selectedColor ?? colors.primary,
       labelColor: selectedColor ?? colors.primary,
       unselectedLabelColor: colors.onSurfaceVariant,
+      // A D-pad-focused tab otherwise shows only the faint default overlay,
+      // which is easy to lose beside the gold selected tab. Touch keeps the
+      // default overlay.
+      overlayColor: context.isTv
+          ? WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.focused)
+                  ? (selectedColor ?? colors.primary).withValues(alpha: 0.22)
+                  : null,
+            )
+          : null,
       onTap: onTap,
       tabs: tabs,
     );

@@ -9,6 +9,7 @@ import '../../../../core/services/notification_service.dart';
 import '../../../more/presentation/witanime_website_screen.dart';
 import 'settings_widgets.dart';
 import 'witanime_auth_webview_screen.dart';
+import '../../../../shared/widgets/dpad_text_field_exit.dart';
 
 class WitanimeAccountSection extends ConsumerWidget {
   const WitanimeAccountSection({
@@ -98,7 +99,9 @@ class WitanimeAccountSection extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
+              DpadExitFocus(
+                directional: true, builder: (focusNode) => TextField(
+                focusNode: focusNode,
                 controller: cookieController,
                 enabled: !busy,
                 decoration: InputDecoration(
@@ -110,10 +113,13 @@ class WitanimeAccountSection extends ConsumerWidget {
                   border: OutlineInputBorder(),
                 ),
               ),
+              ),
             ],
           ),
           actions: [
             TextButton(
+              // D-pad landing spot; Up reaches the fields, no IME on open.
+              autofocus: true,
               onPressed: busy ? null : () => Navigator.of(dialogContext).pop(),
               child: Text(appText(context, english: 'Later', arabic: 'لاحقًا')),
             ),
@@ -195,7 +201,9 @@ class WitanimeAccountSection extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: nameController,
                   enabled: !busy,
                   decoration: InputDecoration(
@@ -207,8 +215,11 @@ class WitanimeAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
                 const SizedBox(height: 10),
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: emailController,
                   enabled: !busy,
                   keyboardType: TextInputType.emailAddress,
@@ -221,8 +232,11 @@ class WitanimeAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
                 const SizedBox(height: 10),
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: avatarController,
                   enabled: !busy,
                   decoration: InputDecoration(
@@ -234,11 +248,14 @@ class WitanimeAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
               ],
             ),
           ),
           actions: [
             TextButton(
+              // D-pad landing spot; Up reaches the fields, no IME on open.
+              autofocus: true,
               onPressed: busy ? null : () => Navigator.of(dialogContext).pop(),
               child: Text(appText(context, english: 'Cancel', arabic: 'إلغاء')),
             ),
@@ -308,7 +325,9 @@ class WitanimeAccountSection extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: currentController,
                   obscureText: true,
                   enabled: !busy,
@@ -321,8 +340,11 @@ class WitanimeAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
                 const SizedBox(height: 10),
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: nextController,
                   obscureText: true,
                   enabled: !busy,
@@ -335,8 +357,11 @@ class WitanimeAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
                 const SizedBox(height: 10),
-                TextField(
+                DpadExitFocus(
+                  directional: true, builder: (focusNode) => TextField(
+                  focusNode: focusNode,
                   controller: confirmController,
                   obscureText: true,
                   enabled: !busy,
@@ -349,11 +374,14 @@ class WitanimeAccountSection extends ConsumerWidget {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                ),
               ],
             ),
           ),
           actions: [
             TextButton(
+              // D-pad landing spot; Up reaches the fields, no IME on open.
+              autofocus: true,
               onPressed: busy ? null : () => Navigator.of(dialogContext).pop(),
               child: Text(appText(context, english: 'Cancel', arabic: 'إلغاء')),
             ),

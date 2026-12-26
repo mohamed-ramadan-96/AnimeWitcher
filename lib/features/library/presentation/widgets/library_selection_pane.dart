@@ -70,6 +70,12 @@ class _LibrarySelectionPaneState<Owner extends Object>
     extends ConsumerState<LibrarySelectionPane<Owner>> {
   final _dock = OverlayPortalController();
   final _focus = FocusNode(debugLabel: 'Library selection');
+  final _dockFocus = FocusNode(
+    debugLabel: 'Library selection dock',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  FocusNode? _dockReturn;
   final _ids = <Object>{};
   Owner? _owner;
   Iterable<MultimediaItem>? _indexedSource;
@@ -131,6 +137,7 @@ class _LibrarySelectionPaneState<Owner extends Object>
   @override
   void dispose() {
     _focus.dispose();
+    _dockFocus.dispose();
     super.dispose();
   }
 
@@ -344,7 +351,13 @@ class _LibrarySelectionPaneState<Owner extends Object>
           _cancel();
           return KeyEventResult.handled;
         }
-        return KeyEventResult.ignored;
+        return handleSelectionDockDown(
+          event,
+          dockShowing: showDock,
+          contentFocus: _focus,
+          dockFocus: _dockFocus,
+          rememberReturn: (node) => _dockReturn = node,
+        );
       },
       child: PopScope<Object?>(
         // Do not trap the route if an already confirmed operation is slow.
@@ -363,26 +376,32 @@ class _LibrarySelectionPaneState<Owner extends Object>
                   bottom: 8,
                   child: MediaQuery.fromView(
                     view: View.of(context),
-                    child: BatchSelectionDock(
-                      key: const ValueKey('library-selection-bar'),
-                      keyPrefix: 'library',
-                      count: count,
-                      allSelected: allSelected,
-                      compact: useCompactBatchSelectionDock(context),
-                      onClear: _busy ? null : _cancel,
-                      onDelete: _busy ? null : _confirmRemoval,
-                      onSelectAll: _busy
-                          ? null
-                          : allSelected
-                          ? _cancel
-                          : _selectAll,
-                      selectAllTooltip: widget.hasUnloadedItems && !allSelected
-                          ? appText(
-                              context,
-                              english: 'Select all shown titles',
-                              arabic: 'تحديد كل العناوين المعروضة',
-                            )
-                          : null,
+                    child: SelectionDockFocus(
+                      focusNode: _dockFocus,
+                      returnFocus: () => _dockReturn,
+                      onEscape: _cancel,
+                      child: BatchSelectionDock(
+                        key: const ValueKey('library-selection-bar'),
+                        keyPrefix: 'library',
+                        count: count,
+                        allSelected: allSelected,
+                        compact: useCompactBatchSelectionDock(context),
+                        onClear: _busy ? null : _cancel,
+                        onDelete: _busy ? null : _confirmRemoval,
+                        onSelectAll: _busy
+                            ? null
+                            : allSelected
+                            ? _cancel
+                            : _selectAll,
+                        selectAllTooltip:
+                            widget.hasUnloadedItems && !allSelected
+                            ? appText(
+                                context,
+                                english: 'Select all shown titles',
+                                arabic: 'تحديد كل العناوين المعروضة',
+                              )
+                            : null,
+                      ),
                     ),
                   ),
                 ),
@@ -402,4 +421,107 @@ class _LibrarySelectionPaneState<Owner extends Object>
       ),
     );
   }
+}
+
+
+/// Focus bridge for a selection dock shown in the root overlay.
+///
+/// The dock lives outside the route's focus scope, so directional traversal
+/// from the grid can never land on its buttons: Clear/Delete/Select-all
+/// were pointer-only. The owning pane intercepts ArrowDown (see
+/// [handleSelectionDockDown]) and redirects here when traversal would leave
+/// the content; ArrowUp returns to the card that sent focus down, ArrowDown
+/// continues to whatever is below the dock (the nav dock), and Escape
+/// cancels the selection like it does from the grid.
+class SelectionDockFocus extends StatelessWidget {
+  const SelectionDockFocus({
+    super.key,
+    required this.focusNode,
+    required this.returnFocus,
+    required this.onEscape,
+    required this.child,
+  });
+
+  final FocusNode focusNode;
+  final FocusNode? Function() returnFocus;
+  final VoidCallback onEscape;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      focusNode: focusNode,
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        final primary = FocusManager.instance.primaryFocus;
+        if (primary == null || !focusNode.descendants.contains(primary)) {
+          return KeyEventResult.ignored;
+        }
+        switch (event.logicalKey) {
+          case LogicalKeyboardKey.arrowUp:
+            final back = returnFocus();
+            if (back != null && back.context != null && back.canRequestFocus) {
+              back.requestFocus();
+              return KeyEventResult.handled;
+            }
+            return primary.focusInDirection(TraversalDirection.up)
+                ? KeyEventResult.handled
+                : KeyEventResult.ignored;
+          case LogicalKeyboardKey.arrowDown:
+            return primary.focusInDirection(TraversalDirection.down)
+                ? KeyEventResult.handled
+                : KeyEventResult.ignored;
+          case LogicalKeyboardKey.escape:
+            if (event is KeyDownEvent) onEscape();
+            return KeyEventResult.handled;
+          default:
+            return KeyEventResult.ignored;
+        }
+      },
+      child: child,
+    );
+  }
+}
+
+/// ArrowDown handling for the content that owns a [SelectionDockFocus].
+///
+/// Moves focus down inside [contentFocus] exactly once. When that move
+/// would leave the content (or go nowhere) while the dock is showing, focus
+/// goes to the dock's first button instead of escaping to the nav dock, and
+/// [rememberReturn] is told which node to come back to on ArrowUp.
+KeyEventResult handleSelectionDockDown(
+  KeyEvent event, {
+  required bool dockShowing,
+  required FocusNode contentFocus,
+  required FocusNode dockFocus,
+  required ValueChanged<FocusNode> rememberReturn,
+}) {
+  if (!dockShowing ||
+      (event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+      event.logicalKey != LogicalKeyboardKey.arrowDown) {
+    return KeyEventResult.ignored;
+  }
+  final primary = FocusManager.instance.primaryFocus;
+  if (primary == null ||
+      primary == contentFocus ||
+      !contentFocus.descendants.contains(primary)) {
+    return KeyEventResult.ignored;
+  }
+  final moved = primary.focusInDirection(TraversalDirection.down);
+  final after = FocusManager.instance.primaryFocus;
+  if (moved && after != null && contentFocus.descendants.contains(after)) {
+    return KeyEventResult.handled;
+  }
+  final buttons = dockFocus.descendants
+      .where((node) => node.canRequestFocus && !node.skipTraversal)
+      .toList();
+  if (buttons.isEmpty) return KeyEventResult.ignored;
+  rememberReturn(primary);
+  buttons.first.requestFocus();
+  return KeyEventResult.handled;
 }

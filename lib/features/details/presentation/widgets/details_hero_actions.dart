@@ -256,6 +256,11 @@ Widget buildDetailsHeroPrimaryPill({
       child: Builder(
         builder: (context) => InkWell(
           autofocus: autofocus,
+          // The pill is filled primary (the TV landing spot), so the
+          // theme's primary focus overlay would be invisible on it.
+          focusColor: Theme.of(
+            context,
+          ).colorScheme.onPrimary.withValues(alpha: 0.35),
           onTap: onTap == null
               ? null
               : () => CardFlight.run(context, onTap, identity: materialKey),

@@ -139,6 +139,8 @@ class _FullscreenDetailsArtwork extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(8),
                 child: IconButton(
+                  // The viewer's one control; land on it for the remote.
+                  autofocus: true,
                   tooltip: appText(
                     context,
                     english: 'Close image',

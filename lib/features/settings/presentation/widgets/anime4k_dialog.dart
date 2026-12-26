@@ -635,6 +635,8 @@ class _Anime4kDialogState extends ConsumerState<Anime4kDialog> {
       ),
       actions: [
         TextButton(
+          // D-pad landing spot; Up reaches the shader controls.
+          autofocus: true,
           onPressed: () {
             if (_inFront) Navigator.pop<void>(context);
           },

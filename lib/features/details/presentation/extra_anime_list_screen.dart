@@ -14,6 +14,8 @@ import '../../../core/utils/localized_text.dart';
 import '../../../shared/widgets/catalog_page.dart';
 import '../../../shared/widgets/multimedia_card.dart';
 import 'widgets/details_poster_grid.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 typedef ExtraAnimeListLoader = Future<List<MultimediaItem>> Function(
   AnimeWitcherProvider provider,
@@ -153,35 +155,38 @@ class _FranchiseWorksScreenState extends State<FranchiseWorksScreen> {
   @override
   Widget build(BuildContext context) {
     final currentId = franchiseWorkId(widget.current);
-    return CatalogPage(
-      title: appText(
-        context,
-        english: 'Related works',
-        arabic: animeWitcherRelatedTabLabel,
-      ),
-      adaptiveHeader: true,
-      onBack: () => Navigator.of(context).pop(),
-      builder: (context, topInset) => CatalogBody(
-        topInset: topInset,
-        itemsHaveRepaintBoundaries: true,
-        crossAxisSpacingFallback: detailsExtraTabCrossAxisSpacing,
-        mainAxisSpacingFallback: detailsExtraTabMainAxisSpacing,
-        itemCount: widget.works.length,
-        itemBuilder: (context, index) {
-          final item = widget.works[index];
-          final id = franchiseWorkId(
-            item,
-            fallbackProvider: widget.current.provider,
-          );
-          return MultimediaCard.fromItem(
-            key: ValueKey(('franchise-all', id)),
-            item: item,
-            heroTag: heroTagWithUrl('franchise-all', item, index),
-            showRelationBadge: true,
-            isCurrentWork: id != null && id == currentId,
-            onTap: () => unawaited(_open(item)),
-          );
-        },
+    return TvEntryFocus(
+      enabled: context.isTv && Navigator.of(context).canPop(),
+      child: CatalogPage(
+        title: appText(
+          context,
+          english: 'Related works',
+          arabic: animeWitcherRelatedTabLabel,
+        ),
+        adaptiveHeader: true,
+        onBack: () => Navigator.of(context).pop(),
+        builder: (context, topInset) => CatalogBody(
+          topInset: topInset,
+          itemsHaveRepaintBoundaries: true,
+          crossAxisSpacingFallback: detailsExtraTabCrossAxisSpacing,
+          mainAxisSpacingFallback: detailsExtraTabMainAxisSpacing,
+          itemCount: widget.works.length,
+          itemBuilder: (context, index) {
+            final item = widget.works[index];
+            final id = franchiseWorkId(
+              item,
+              fallbackProvider: widget.current.provider,
+            );
+            return MultimediaCard.fromItem(
+              key: ValueKey(('franchise-all', id)),
+              item: item,
+              heroTag: heroTagWithUrl('franchise-all', item, index),
+              showRelationBadge: true,
+              isCurrentWork: id != null && id == currentId,
+              onTap: () => unawaited(_open(item)),
+            );
+          },
+        ),
       ),
     );
   }
@@ -325,77 +330,80 @@ class _ExtraAnimeListScreenState extends ConsumerState<ExtraAnimeListScreen> {
       // ID. Changing an unrelated active catalogue does not affect a pin.
       if (!identical(previous, next)) setState(_resetSource);
     });
-    return CatalogPage(
-      title: appText(
-        context,
-        english: widget.englishTitle ?? widget.title,
-        arabic: widget.title,
-      ),
-      adaptiveHeader: true,
-      onBack: () => Navigator.of(context).pop(),
-      builder: (context, topInset) => CatalogBody(
-        topInset: topInset,
-        isLoading: _loading,
-        errorMessage: _failed
-            ? appText(
-                context,
-                english: 'Could not load results',
-                arabic: 'تعذر تحميل النتائج',
-              )
-            : null,
-        footer: _failed && _items.isNotEmpty
-            ? CatalogFooter.retry
-            : CatalogFooter.none,
-        footerBuilder: _failed && _items.isNotEmpty
-            ? (_, _) => Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        appText(
-                          context,
-                          english: 'Could not refresh results',
-                          arabic: 'تعذر تحديث النتائج',
-                        ),
-                        textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 3,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: appText(
-                        context,
-                        english: 'Retry refreshing results',
-                        arabic: 'إعادة محاولة تحديث النتائج',
-                      ),
-                      onPressed: _load,
-                      icon: const Icon(Icons.refresh_rounded),
-                    ),
-                  ],
-                ),
-              )
-            : null,
-        onRetry: _load,
-        emptyMessage: appText(
+    return TvEntryFocus(
+      enabled: context.isTv && Navigator.of(context).canPop(),
+      child: CatalogPage(
+        title: appText(
           context,
-          english: widget.englishEmptyMessage ?? widget.emptyMessage,
-          arabic: widget.emptyMessage,
+          english: widget.englishTitle ?? widget.title,
+          arabic: widget.title,
         ),
-        onRefresh: _load,
-        crossAxisSpacingFallback: detailsExtraTabCrossAxisSpacing,
-        mainAxisSpacingFallback: detailsExtraTabMainAxisSpacing,
-        itemCount: _items.length,
-        itemBuilder: (context, index) {
-          final item = _items[index];
-          return MultimediaCard.fromItem(
-            key: ValueKey('${widget.keyPrefix}-$index'),
-            item: item,
-            heroTag: heroTagWithUrl(widget.keyPrefix, item, index),
-            showRelationBadge: widget.showRelationBadge,
-            onTap: () => unawaited(_open(item)),
-          );
-        },
+        adaptiveHeader: true,
+        onBack: () => Navigator.of(context).pop(),
+        builder: (context, topInset) => CatalogBody(
+          topInset: topInset,
+          isLoading: _loading,
+          errorMessage: _failed
+              ? appText(
+                  context,
+                  english: 'Could not load results',
+                  arabic: 'تعذر تحميل النتائج',
+                )
+              : null,
+          footer: _failed && _items.isNotEmpty
+              ? CatalogFooter.retry
+              : CatalogFooter.none,
+          footerBuilder: _failed && _items.isNotEmpty
+              ? (_, _) => Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          appText(
+                            context,
+                            english: 'Could not refresh results',
+                            arabic: 'تعذر تحديث النتائج',
+                          ),
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 3,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: appText(
+                          context,
+                          english: 'Retry refreshing results',
+                          arabic: 'إعادة محاولة تحديث النتائج',
+                        ),
+                        onPressed: _load,
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                    ],
+                  ),
+                )
+              : null,
+          onRetry: _load,
+          emptyMessage: appText(
+            context,
+            english: widget.englishEmptyMessage ?? widget.emptyMessage,
+            arabic: widget.emptyMessage,
+          ),
+          onRefresh: _load,
+          crossAxisSpacingFallback: detailsExtraTabCrossAxisSpacing,
+          mainAxisSpacingFallback: detailsExtraTabMainAxisSpacing,
+          itemCount: _items.length,
+          itemBuilder: (context, index) {
+            final item = _items[index];
+            return MultimediaCard.fromItem(
+              key: ValueKey('${widget.keyPrefix}-$index'),
+              item: item,
+              heroTag: heroTagWithUrl(widget.keyPrefix, item, index),
+              showRelationBadge: widget.showRelationBadge,
+              onTap: () => unawaited(_open(item)),
+            );
+          },
+        ),
       ),
     );
   }

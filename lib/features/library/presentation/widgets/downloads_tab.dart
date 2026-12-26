@@ -3,6 +3,8 @@ import 'dart:async';
 import '../../../../shared/widgets/card_flight.dart';
 import '../../../../shared/widgets/confirm_dialog.dart';
 import '../../../../shared/widgets/batch_selection_dock.dart';
+import 'library_selection_pane.dart'
+    show SelectionDockFocus, handleSelectionDockDown;
 
 import 'dart:io';
 
@@ -147,6 +149,12 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
   late final _tabStrip = _DownloadTabs(controller: _tabs);
   final _selectionOverlay = OverlayPortalController();
   final _selectionFocus = FocusNode(debugLabel: 'Download selection');
+  final _dockFocus = FocusNode(
+    debugLabel: 'Download selection dock',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  FocusNode? _dockReturn;
   final _selection = <String, _DownloadTarget>{};
   // The queue's controls outlive a tile while the other tab is open or a
   // refresh temporarily replaces the list. Only the exact task is busy.
@@ -767,6 +775,7 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
   @override
   void dispose() {
     _selectionFocus.dispose();
+    _dockFocus.dispose();
     _tabs.removeListener(_handleTabChanged);
     _tabs.dispose();
     super.dispose();
@@ -879,12 +888,19 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
               // Use device safe insets, without the shell's reserved dock space.
               child: MediaQuery.fromView(
                 view: View.of(context),
-                child: _buildSelectionBar(
-                  selected: selected,
-                  currentDownloads: currentDownloads,
-                  canPause: canPause,
-                  canResume: canResume,
-                  compact: useCompactBatchSelectionDock(context),
+                child: SelectionDockFocus(
+                  focusNode: _dockFocus,
+                  returnFocus: () => _dockReturn,
+                  onEscape: () {
+                    if (activePage) setState(_selection.clear);
+                  },
+                  child: _buildSelectionBar(
+                    selected: selected,
+                    currentDownloads: currentDownloads,
+                    canPause: canPause,
+                    canResume: canResume,
+                    compact: useCompactBatchSelectionDock(context),
+                  ),
                 ),
               ),
             ),
@@ -909,7 +925,9 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
           Expanded(
             child: Directionality(
               textDirection: TextDirection.rtl,
-              child: TabBarView(
+              // Focus-contained so D-pad traversal cannot warp into the
+              // hidden pane and drag the pager with it.
+              child: FocusContainedTabBarView(
                 controller: _tabs,
                 children: [
                   Directionality(
@@ -989,7 +1007,13 @@ class _DownloadsTabState extends ConsumerState<DownloadsTab>
             setState(_selection.clear);
             return KeyEventResult.handled;
           }
-          return KeyEventResult.ignored;
+          return handleSelectionDockDown(
+            event,
+            dockShowing: activePage && selected.isNotEmpty,
+            contentFocus: _selectionFocus,
+            dockFocus: _dockFocus,
+            rememberReturn: (node) => _dockReturn = node,
+          );
         },
         child: PopScope<Object?>(
           canPop: !activePage || selected.isEmpty,

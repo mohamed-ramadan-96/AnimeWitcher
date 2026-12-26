@@ -284,6 +284,9 @@ class _AnimeInfoValue extends StatelessWidget {
                     borderRadius: BorderRadius.circular(999),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
+                      // Primary-filled chip: primary focus overlay is
+                      // invisible on it.
+                      focusColor: colors.onPrimary.withValues(alpha: 0.35),
                       onTap: () => entry.onValueTap!(value),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(

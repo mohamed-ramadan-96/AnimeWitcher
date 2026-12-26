@@ -14,6 +14,7 @@ import '../../../../core/utils/catalog_request_window.dart';
 import '../../../../core/utils/catalog_text_direction.dart';
 import '../../../../core/utils/localized_text.dart';
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../../shared/widgets/dpad_text_field_exit.dart';
 import '../../../../shared/widgets/fallback_poster_image.dart';
 import '../../../../shared/widgets/poster_plate.dart';
 import '../library_lists.dart' show libraryForegroundAccent;
@@ -71,6 +72,7 @@ Future<void> showCustomListAddPicker(
               ),
               actions: [
                 TextButton(
+                  autofocus: true,
                   onPressed: () => Navigator.of(context).pop(),
                   child: Text(AppLocalizations.of(context)!.close),
                 ),
@@ -110,7 +112,12 @@ class _PickerState extends ConsumerState<_CustomListAddPicker> {
   static const _pageSize = 30;
   static const _debounceDuration = Duration(milliseconds: 300);
   final _editor = TextEditingController();
-  final _fieldFocus = FocusNode(debugLabel: 'Custom list title search');
+  // Down leaves the field for the results instead of dying on the caret.
+  final _fieldFocus = FocusNode(
+    debugLabel: 'Custom list title search',
+    onKeyEvent: (node, event) =>
+        handleDpadTextFieldExit(node, event, directional: true),
+  );
   final _wait = CatalogRequestWindow();
   final _results = <MultimediaItem>[];
   final _seen = <_TitleKey>{};

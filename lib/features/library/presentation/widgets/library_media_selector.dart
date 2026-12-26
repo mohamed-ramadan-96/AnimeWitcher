@@ -77,6 +77,8 @@ class LibraryMediaSelector extends StatelessWidget {
 
     return PopupMenuButton<String>(
       tooltip: tooltip,
+      // Open focused on the current kind, not the first row.
+      initialValue: selected.storageKey,
       onSelected: select,
       itemBuilder: (menuContext) => [
         for (final kind in LibraryMediaKind.values)

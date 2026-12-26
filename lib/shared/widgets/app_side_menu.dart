@@ -14,6 +14,7 @@ import '../../core/account/account_providers.dart';
 import '../../core/navigation/taskbar_destination.dart';
 import '../../core/utils/account_profile_cover.dart';
 import '../../core/utils/localized_text.dart';
+import '../../core/utils/responsive_breakpoints.dart';
 import '../../l10n/generated/app_localizations.dart';
 import 'account_avatar_button.dart';
 import 'account_notifications_button.dart';
@@ -208,6 +209,7 @@ class AppSideMenuButton extends StatefulWidget {
     this.inNavigationBar = false,
     this.isTv = false,
     this.focusNode,
+    this.onNavigateDown,
   });
 
   /// White on dark glass, for home's artwork.
@@ -225,6 +227,11 @@ class AppSideMenuButton extends StatefulWidget {
 
   /// Owned by the shell when the button sits in the TV dock.
   final FocusNode? focusNode;
+
+  /// Where Down goes from the button, when the page owns a deterministic
+  /// D-pad path (Home returns to the hero/content). Without it, Down keeps
+  /// the default geometric traversal.
+  final VoidCallback? onNavigateDown;
 
   static const double size = 40;
 
@@ -244,13 +251,18 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
     }
     final colors = Theme.of(context).colorScheme;
     final foreground = widget.overArtwork ? Colors.white : colors.onSurface;
+    // A page button on TV (Home's, over the artwork) is a remote stop just
+    // like the dock's, so it carries the same focus ring even when the
+    // caller did not flag it as the dock button. Only the dock button
+    // grows; page buttons keep their layout size.
+    final effectiveIsTv = widget.isTv || context.isTv;
     final dimension = widget.isTv ? 56.0 : AppSideMenuButton.size;
     final button = Material(
       color: widget.overArtwork
           ? Colors.black.withValues(alpha: 0.35)
           : colors.surfaceContainerHighest.withValues(alpha: 0.7),
       shape: CircleBorder(
-        side: widget.isTv && _isFocused
+        side: effectiveIsTv && _isFocused
             ? BorderSide(color: colors.primary, width: 3)
             : BorderSide(color: foreground.withValues(alpha: 0.12)),
       ),
@@ -258,7 +270,7 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
       child: InkWell(
         key: const ValueKey<String>('app-side-menu-button'),
         focusNode: widget.focusNode,
-        focusColor: widget.isTv
+        focusColor: effectiveIsTv
             ? colors.primary.withValues(alpha: 0.18)
             : null,
         onFocusChange: (focused) => setState(() => _isFocused = focused),
@@ -274,13 +286,28 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
       ),
     );
     final slide = scope.slide;
+    final onNavigateDown = widget.onNavigateDown;
     return Padding(
       padding: widget.padding,
       child: Tooltip(
         message: appText(context, english: 'Menu', arabic: 'القائمة'),
-        child: slide == null
-            ? button
-            : _SlidingMenuPaint(slide: slide, child: button),
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: onNavigateDown == null
+              ? null
+              : (_, event) {
+                  if ((event is KeyDownEvent || event is KeyRepeatEvent) &&
+                      event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                    onNavigateDown();
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+          child: slide == null
+              ? button
+              : _SlidingMenuPaint(slide: slide, child: button),
+        ),
       ),
     );
   }

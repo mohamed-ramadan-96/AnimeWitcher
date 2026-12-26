@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:animewitcher/core/navigation/app_layout_style.dart';
@@ -414,8 +415,45 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     required int currentIndex,
     required List<TaskbarDestination> destinations,
   }) {
-    if (!_isTv || event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (!_isTv || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
     final primary = FocusManager.instance.primaryFocus;
+
+    // Deterministic dock traversal. Geometric directional traversal from
+    // the dock escapes into the full-width content above it part-way
+    // across the bar (on the Haier TV only the first three cells were
+    // reachable; the rest threw focus back into the home content), so
+    // Left/Right inside the dock move cell-to-cell explicitly, clamped
+    // at the ends, and Down stays put. Up is handled below.
+    if (_isDockNode(primary)) {
+      final key = event.logicalKey;
+      if (key == LogicalKeyboardKey.arrowDown) {
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft ||
+          key == LogicalKeyboardKey.arrowRight) {
+        final cells = <FocusNode>[
+          for (final destination in destinations)
+            _dockNodeFor(destination.branchIndex),
+          if (_dockNewsFocusNode.context != null) _dockNewsFocusNode,
+          if (_dockMenuFocusNode.context != null) _dockMenuFocusNode,
+        ];
+        final index = cells.indexOf(primary!);
+        if (index < 0) return KeyEventResult.ignored;
+        // Cells are laid out in destination order; in RTL the first
+        // cell is rightmost, so Left advances and Right goes back.
+        final isRtl = Directionality.of(context) == TextDirection.rtl;
+        final forward = isRtl
+            ? key == LogicalKeyboardKey.arrowLeft
+            : key == LogicalKeyboardKey.arrowRight;
+        final next = (index + (forward ? 1 : -1)).clamp(0, cells.length - 1);
+        if (next != index && cells[next].canRequestFocus) {
+          cells[next].requestFocus();
+        }
+        return KeyEventResult.handled;
+      }
+    }
 
     if (event.logicalKey.keyId == navBarButtonKeyId) {
       if (ModalRoute.isCurrentOf(context) == false) {

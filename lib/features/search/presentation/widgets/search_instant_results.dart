@@ -364,24 +364,32 @@ class _SearchInstantResultsState extends State<SearchInstantResults> {
           : null;
       return Padding(
         padding: const EdgeInsetsDirectional.only(end: 8),
-        child: ChoiceChip(
-          key: ValueKey<String>('search-instant-tab-${kind.name}'),
-          focusNode: kind == _ResultKind.all && widget.firstTabFocusNode != null
-              ? widget.firstTabFocusNode
-              : kind == _ResultKind.characters
-              ? null
-              : _mediaTabFocus.putIfAbsent(kind, FocusNode.new),
-          selected: _kind == kind,
-          showCheckmark: false,
-          label: Text(
-            '${appText(context, english: english, arabic: arabic)}  $count',
-            style: selectedMediaInk == null
+        child: _FocusSideChip(
+          builder: (focused) => ChoiceChip(
+            key: ValueKey<String>('search-instant-tab-${kind.name}'),
+            focusNode:
+                kind == _ResultKind.all && widget.firstTabFocusNode != null
+                ? widget.firstTabFocusNode
+                : kind == _ResultKind.characters
                 ? null
-                : TextStyle(color: selectedMediaInk),
-          ),
-          onSelected: (_) => setState(() => _kind = kind),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(99),
+                : _mediaTabFocus.putIfAbsent(kind, FocusNode.new),
+            selected: _kind == kind,
+            showCheckmark: false,
+            label: Text(
+              '${appText(context, english: english, arabic: arabic)}  $count',
+              style: selectedMediaInk == null
+                  ? null
+                  : TextStyle(color: selectedMediaInk),
+            ),
+            onSelected: (_) => setState(() => _kind = kind),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(99),
+            ),
+            // The selected fill is primary-tinted, so the focus overlay
+            // alone is hard to tell from selection; the ring is not.
+            side: focused
+                ? BorderSide(color: colors.primary, width: 2)
+                : null,
           ),
         ),
       );
@@ -1083,6 +1091,35 @@ class _Section extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+
+/// Rebuilds its chip with a visible side while focus is inside it. The
+/// observer node never takes focus itself, so traversal is unchanged.
+class _FocusSideChip extends StatefulWidget {
+  const _FocusSideChip({required this.builder});
+
+  final Widget Function(bool focused) builder;
+
+  @override
+  State<_FocusSideChip> createState() => _FocusSideChipState();
+}
+
+class _FocusSideChipState extends State<_FocusSideChip> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onFocusChange: (focused) {
+        if (focused != _focused) setState(() => _focused = focused);
+      },
+      child: widget.builder(_focused),
     );
   }
 }

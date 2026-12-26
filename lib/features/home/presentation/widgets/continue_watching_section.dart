@@ -291,6 +291,18 @@ class _ContinueWatchingSectionState
               style: TextButton.styleFrom(
                 foregroundColor: Theme.of(context).colorScheme.error,
                 minimumSize: const Size(48, 48),
+              ).copyWith(
+                // Visible ring on TV; see HomeViewAllButton.
+                side: context.isTv
+                    ? WidgetStateProperty.resolveWith(
+                        (states) => states.contains(WidgetState.focused)
+                            ? BorderSide(
+                                color: Theme.of(context).colorScheme.primary,
+                                width: 3,
+                              )
+                            : null,
+                      )
+                    : null,
               ),
               onPressed: _clearing ? null : _clearContinueWatching,
               icon: Icon(
@@ -336,14 +348,22 @@ class _ContinueWatchingSectionState
                 final stride = width + spacing;
                 return DesktopScrollWrapper(
                   controller: _scrollController,
-                  showButtons: isLarge, // Show nav buttons on desktop and TV
+                  // Nav buttons on desktop only: on TV they are extra
+                  // D-pad stops floating over the rail, and Left/Right
+                  // already walks the cards.
+                  showButtons: isLarge && !context.isTv,
                   // Stride-aligned (one card per click) so the rail's snap
                   // logic doesn't re-animate after a button click.
                   scrollAmount: stride,
                   child: PagedRail(
                     controller: _scrollController,
                     itemExtent: stride,
-                    cacheExtent: isLarge ? 1200 : stride * 2,
+                    // One stride ahead on TV; see PagedRail.
+                    cacheExtent: context.isTv
+                        ? stride
+                        : isLarge
+                        ? 1200
+                        : stride * 2,
                     physics: const BouncingScrollPhysics(
                       parent: AlwaysScrollableScrollPhysics(),
                     ),

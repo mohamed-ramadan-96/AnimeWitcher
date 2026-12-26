@@ -20,6 +20,8 @@ import '../../../shared/widgets/anime_catalog_shimmer.dart';
 import '../../../shared/widgets/catalog_page.dart';
 import 'more_catalog_card.dart';
 import 'more_catalog_feedback.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 class ComingSoonScreen extends ConsumerStatefulWidget {
   const ComingSoonScreen({super.key});
@@ -172,107 +174,110 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
     final items = _lastGoodItems ?? _pager.items;
     final hasError = _pager.error != null;
     final retry = _pager.offset == 0 ? _refresh : _loadNext;
-    return CatalogPage(
-      title: appText(context, english: 'Coming soon', arabic: 'القادم قريبًا'),
-      canPop: !embedded && Navigator.of(context).canPop(),
-      onBack: () => Navigator.of(context).pop(),
-      builder: (context, topInset) {
-        final body = CatalogBody(
-          topInset: topInset,
-          isLoading: _pager.loading,
-          errorMessage: hasError
-              ? appText(
-                  context,
-                  english: 'Could not load upcoming anime.',
-                  arabic: 'تعذر تحميل الأعمال القادمة',
-                )
-              : null,
-          errorWidget: hasError && items.isEmpty
-              ? CatalogFirstPageError(
-                  message: appText(
+    return TvEntryFocus(
+      enabled: context.isTv && !embedded && Navigator.of(context).canPop(),
+      child: CatalogPage(
+        title: appText(context, english: 'Coming soon', arabic: 'القادم قريبًا'),
+        canPop: !embedded && Navigator.of(context).canPop(),
+        onBack: () => Navigator.of(context).pop(),
+        builder: (context, topInset) {
+          final body = CatalogBody(
+            topInset: topInset,
+            isLoading: _pager.loading,
+            errorMessage: hasError
+                ? appText(
                     context,
                     english: 'Could not load upcoming anime.',
                     arabic: 'تعذر تحميل الأعمال القادمة',
-                  ),
-                  onRetry: retry,
-                )
-              : null,
-          onRetry: retry,
-          emptyMessage: appText(
-            context,
-            english: 'No upcoming anime right now.',
-            arabic: 'لا توجد أعمال قادمة حاليًا',
-          ),
-          emptyWidget:
-              _pager.items.isEmpty &&
-                  !_pager.loading &&
-                  _pager.error == null &&
-                  _pager.hasMore
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: buildCatalogPagingTextButton(context, _loadNext),
-                )
-              : null,
-          onRefresh: _refresh,
-          scrollController: _controller,
-          footer: _lastGoodItems != null
-              ? CatalogFooter.none
-              : _pager.loading
-              ? CatalogFooter.loading
-              : !_pager.hasMore
-              ? CatalogFooter.none
-              : _pager.error != null
-              ? CatalogFooter.retry
-              : CatalogFooter.continuation,
-          footerBuilder: (context, _) => _pager.loading
-              ? const AnimePosterShimmer()
-              : Center(
-                  child: buildCatalogPagingIconButton(
-                    context,
-                    _loadNext,
-                    retry: _pager.error != null,
-                  ),
-                ),
-          itemCount: items.length,
-          itemsHaveRepaintBoundaries: true,
-          itemBuilder: (context, index) {
-            final item = items[index];
-            return MoreCatalogCard(
-              key: ValueKey(multimediaItemPageKey(item)),
-              scope: 'coming',
-              item: item,
-              index: index,
-            );
-          },
-        );
-        if (items.isEmpty && _pager.loading) {
-          return Semantics(
-            container: true,
-            liveRegion: true,
-            excludeSemantics: true,
-            label: appText(
+                  )
+                : null,
+            errorWidget: hasError && items.isEmpty
+                ? CatalogFirstPageError(
+                    message: appText(
+                      context,
+                      english: 'Could not load upcoming anime.',
+                      arabic: 'تعذر تحميل الأعمال القادمة',
+                    ),
+                    onRetry: retry,
+                  )
+                : null,
+            onRetry: retry,
+            emptyMessage: appText(
               context,
-              english: 'Loading upcoming anime',
-              arabic: 'جارٍ تحميل الأعمال القادمة',
+              english: 'No upcoming anime right now.',
+              arabic: 'لا توجد أعمال قادمة حاليًا',
             ),
-            child: body,
+            emptyWidget:
+                _pager.items.isEmpty &&
+                    !_pager.loading &&
+                    _pager.error == null &&
+                    _pager.hasMore
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: buildCatalogPagingTextButton(context, _loadNext),
+                  )
+                : null,
+            onRefresh: _refresh,
+            scrollController: _controller,
+            footer: _lastGoodItems != null
+                ? CatalogFooter.none
+                : _pager.loading
+                ? CatalogFooter.loading
+                : !_pager.hasMore
+                ? CatalogFooter.none
+                : _pager.error != null
+                ? CatalogFooter.retry
+                : CatalogFooter.continuation,
+            footerBuilder: (context, _) => _pager.loading
+                ? const AnimePosterShimmer()
+                : Center(
+                    child: buildCatalogPagingIconButton(
+                      context,
+                      _loadNext,
+                      retry: _pager.error != null,
+                    ),
+                  ),
+            itemCount: items.length,
+            itemsHaveRepaintBoundaries: true,
+            itemBuilder: (context, index) {
+              final item = items[index];
+              return MoreCatalogCard(
+                key: ValueKey(multimediaItemPageKey(item)),
+                scope: 'coming',
+                item: item,
+                index: index,
+              );
+            },
           );
-        }
-        return Column(
-          children: [
-            Expanded(child: body),
-            if (_lastGoodItems != null && hasError)
-              CatalogRecoveryNotice(
-                message: appText(
-                  context,
-                  english: 'Could not refresh upcoming anime. Showing previous results.',
-                  arabic: 'تعذر تحديث الأعمال القادمة، يتم عرض النتائج السابقة',
-                ),
-                onRetry: _refresh,
+          if (items.isEmpty && _pager.loading) {
+            return Semantics(
+              container: true,
+              liveRegion: true,
+              excludeSemantics: true,
+              label: appText(
+                context,
+                english: 'Loading upcoming anime',
+                arabic: 'جارٍ تحميل الأعمال القادمة',
               ),
-          ],
-        );
-      },
+              child: body,
+            );
+          }
+          return Column(
+            children: [
+              Expanded(child: body),
+              if (_lastGoodItems != null && hasError)
+                CatalogRecoveryNotice(
+                  message: appText(
+                    context,
+                    english: 'Could not refresh upcoming anime. Showing previous results.',
+                    arabic: 'تعذر تحديث الأعمال القادمة، يتم عرض النتائج السابقة',
+                  ),
+                  onRetry: _refresh,
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

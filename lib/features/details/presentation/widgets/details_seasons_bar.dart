@@ -807,8 +807,11 @@ class _DetailsSeasonsBarState extends ConsumerState<DetailsSeasonsBar> {
           )
         : entry;
 
+    // The current season stays a D-pad stop (a no-op tap): with a null
+    // onTap the InkWell is unfocusable and Left/Right leaps over the
+    // visible current entry.
     VoidCallback? tapFor(SeasonsBarEntry entry) =>
-        entry.isCurrent ? null : () => widget.onOpen(entry.item);
+        entry.isCurrent ? () {} : () => widget.onOpen(entry.item);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -1216,6 +1219,11 @@ class _SeasonPill extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
+            // Selected pill is filled primary; its focus overlay must not
+            // be primary too.
+            focusColor: selected
+                ? colors.onPrimary.withValues(alpha: 0.35)
+                : null,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
               child: Center(
