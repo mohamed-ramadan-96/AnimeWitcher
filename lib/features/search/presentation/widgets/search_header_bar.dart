@@ -20,6 +20,11 @@ class SearchHeaderBar extends ConsumerStatefulWidget {
   final ValueChanged<String> onSubmitted;
   final ValueChanged<String> onChanged;
   final WidgetBuilder actions;
+
+  /// Optional TV voice-search mic, between the field and [actions] so
+  /// Right from an empty field lands on it and Right again reaches
+  /// sort/filter. Null everywhere else; the bar then lays out as before.
+  final Widget? voiceAction;
   final bool isCompact;
 
   static double extentForField(double fieldExtent) =>
@@ -34,6 +39,7 @@ class SearchHeaderBar extends ConsumerStatefulWidget {
     required this.onSubmitted,
     required this.onChanged,
     required this.actions,
+    this.voiceAction,
     this.isCompact = false,
   });
 
@@ -75,13 +81,26 @@ class _SearchHeaderBarState extends ConsumerState<SearchHeaderBar> {
         child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: isCompact ? 360 : 460 + 12 + fullActionWidth,
+              // The mic slot (gap + one glass square) widens the bar
+              // instead of squeezing the field.
+              maxWidth: isCompact
+                  ? 360
+                  : 460 +
+                        12 +
+                        fullActionWidth +
+                        (widget.voiceAction == null
+                            ? 0
+                            : 4 + SearchGlassSurface.height),
             ),
             child: Directionality(
               textDirection: TextDirection.ltr,
               child: Row(
                 children: [
                   Expanded(child: field),
+                  if (!isCompact && widget.voiceAction != null) ...[
+                    const SizedBox(width: 4),
+                    widget.voiceAction!,
+                  ],
                   if (!isCompact) ...[
                     const SizedBox(width: 4),
                     widget.actions(context),

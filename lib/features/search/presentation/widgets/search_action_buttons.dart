@@ -7,7 +7,8 @@ import 'search_glass_surface.dart';
 import '../../../../shared/widgets/apple_liquid_glass.dart';
 import '../../../../shared/widgets/animated_sort_menu_button.dart';
 
-Color _searchActionInk(ColorScheme colors, [Color? tint]) {
+/// Ink for the toolbar actions (sort/filter/mic) on the glass surface.
+Color searchActionInk(ColorScheme colors, [Color? tint]) {
   final ink = tint ?? colors.primary;
   // The light theme's gold is for fills. Use its darker accent on cream.
   return colors.brightness == Brightness.light && ink == colors.primary
@@ -70,7 +71,7 @@ class SearchActionButtons extends StatefulWidget {
 class _SearchActionButtonsState extends State<SearchActionButtons> {
   @override
   Widget build(BuildContext context) {
-    final tint = _searchActionInk(
+    final tint = searchActionInk(
       Theme.of(context).colorScheme,
       widget.tintColor,
     );
@@ -328,7 +329,7 @@ class SearchFieldClearButton extends StatelessWidget {
               dimension: 26,
               child: CircularProgressIndicator(
                 strokeWidth: 1.5,
-                color: _searchActionInk(Theme.of(context).colorScheme),
+                color: searchActionInk(Theme.of(context).colorScheme),
               ),
             ),
           ),

@@ -17,6 +17,7 @@ import 'package:animewitcher/core/utils/image_fallbacks.dart';
 import 'package:animewitcher/core/utils/layout_constants.dart';
 
 import '../../../../core/extensions/extension_manager.dart';
+import '../../../../core/utils/responsive_breakpoints.dart';
 import '../../../../shared/widgets/card_flight.dart'
     show CardFlightSourceRegistry;
 import '../../../../shared/widgets/cards_wrapper.dart';
@@ -33,6 +34,7 @@ import 'package:animewitcher/core/utils/artwork_quality.dart';
 import 'package:animewitcher/core/utils/episode_label.dart';
 
 import 'resume_history_owner.dart';
+import 'tv_focus_info_panel.dart';
 
 class ContinueWatchingCard extends ConsumerStatefulWidget {
   final HistoryItem historyItem;
@@ -310,6 +312,34 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
     }
   }
 
+  /// «المتبقي 12:34» from the saved position/duration (milliseconds),
+  /// or the watched percentage when only that was saved. Null when
+  /// neither is known — the label is never guessed.
+  String? _remainingLabel(BuildContext context, HistoryItem history) {
+    final remaining = appText(
+      context,
+      english: 'left',
+      arabic: AppLocalizations.of(context)!.remaining,
+    );
+    if (history.duration > 0 && history.position < history.duration) {
+      final left = Duration(milliseconds: history.duration - history.position);
+      final hours = left.inHours;
+      final minutes = left.inMinutes.remainder(60).toString().padLeft(2, '0');
+      final seconds = left.inSeconds.remainder(60).toString().padLeft(2, '0');
+      final clock = hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
+      return appUsesEnglish(context) ? '$clock $remaining' : '$remaining $clock';
+    }
+    final percent = history.progressPercentage;
+    if (percent != null && percent > 0 && percent < 100) {
+      return appText(
+        context,
+        english: '$percent% watched',
+        arabic: 'شاهدت $percent٪',
+      );
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final history = widget.historyItem;
@@ -338,6 +368,18 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
     final hasSecondaryTitle =
         secondaryTitle.trim().isNotEmpty && secondaryTitle.trim() != title;
     final hasEpisodeLabel = hasPrimaryLabel || hasSecondaryTitle;
+
+    // TV: the wide backdrop card gets a big title, a remaining-time
+    // label and a thicker progress bar, readable from the sofa. The
+    // section still owns the card's outer size; only the visuals here
+    // change, and only on TV.
+    final isTv = context.isTv;
+    final remainingLabel = !isTv || isLivestream
+        ? null
+        : _remainingLabel(context, history);
+    final titleSize = isTv ? 20.0 : 12.0;
+    final episodeSize = isTv ? 16.0 : 14.0;
+    final secondarySize = isTv ? 13.0 : 12.0;
     final card = CardsWrapper(
       flightSourceRegistry: widget.flightSourceRegistry,
       flightSourceIdentity: widget.flightSourceIdentity,
@@ -438,6 +480,21 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                   ),
                 ),
 
+                // TV: a clear play affordance on the wide backdrop;
+                // OK resumes (the section/card tap path is unchanged).
+                if (isTv && !isLivestream)
+                  const Positioned.fill(
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Icon(
+                          Icons.play_circle_fill_rounded,
+                          size: 56,
+                          color: Color(0xE6FFFFFF),
+                        ),
+                      ),
+                    ),
+                  ),
+
                 // Size the scrim with the text so it stays readable at every
                 // text scale, with a generous C1-smooth fade above the labels
                 // to avoid a visible dividing line.
@@ -448,13 +505,21 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                   right: 0,
                   child: CustomPaint(
                     painter: _ContinueWatchingScrimPainter(
-                      fadeHeight: widget.isLarge ? 84.0 : 68.0,
+                      fadeHeight: isTv
+                          ? 110.0
+                          : widget.isLarge
+                          ? 84.0
+                          : 68.0,
                     ),
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(
-                        12,
-                        widget.isLarge ? 84 : 68,
-                        12,
+                        isTv ? 16 : 12,
+                        isTv
+                            ? 64
+                            : widget.isLarge
+                            ? 84
+                            : 68,
+                        isTv ? 16 : 12,
                         hasSecondaryTitle ? 10 : 12,
                       ),
                       child: Column(
@@ -472,10 +537,14 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                               textAlign: TextAlign.start,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xD6FFFFFF),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
+                              style: TextStyle(
+                                color: isTv
+                                    ? Colors.white
+                                    : const Color(0xD6FFFFFF),
+                                fontSize: titleSize,
+                                fontWeight: isTv
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
                               ),
                             ),
                             SizedBox(height: hasSecondaryTitle ? 2 : 4),
@@ -516,9 +585,9 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 14,
+                                  fontSize: episodeSize,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -532,9 +601,9 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Color(0xD6FFFFFF),
-                                  fontSize: 12,
+                                style: TextStyle(
+                                  color: const Color(0xD6FFFFFF),
+                                  fontSize: secondarySize,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -549,12 +618,27 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                               textAlign: TextAlign.start,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 14,
+                                fontSize: isTv ? 22 : 14,
+                                fontWeight: isTv
+                                    ? FontWeight.bold
+                                    : FontWeight.w600,
+                              ),
+                            ),
+                          if (remainingLabel != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              remainingLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xE6FFFFFF),
+                                fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                          ],
                         ],
                       ),
                     ),
@@ -568,7 +652,7 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                     left: 0,
                     right: 0,
                     child: SizedBox(
-                      height: 4,
+                      height: isTv ? 6 : 4,
                       child: LinearProgressIndicator(
                         value: history.progress,
                         semanticsLabel: appText(
@@ -576,9 +660,13 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                           english: 'Watch progress',
                           arabic: 'نسبة المشاهدة',
                         ),
-                        backgroundColor: Colors.transparent,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          Colors.white,
+                        backgroundColor: isTv
+                            ? Colors.white.withValues(alpha: 0.25)
+                            : Colors.transparent,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isTv
+                              ? Theme.of(context).colorScheme.primary
+                              : Colors.white,
                         ),
                       ),
                     ),
@@ -589,7 +677,17 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
         ),
       ),
     );
-    return Semantics(button: true, child: card);
+    // Feeds Home's fixed TV info panel on focus; inert off TV.
+    final infoMeta = [
+      if (hasPrimaryLabel) primaryLabel,
+      if (remainingLabel != null) remainingLabel,
+    ].join(' · ');
+    return TvCardInfoReporter(
+      title: title,
+      meta: infoMeta.isEmpty ? null : infoMeta,
+      synopsis: TvCardInfoReporter.plainSynopsis(item.description),
+      child: Semantics(button: true, child: card),
+    );
   }
 }
 

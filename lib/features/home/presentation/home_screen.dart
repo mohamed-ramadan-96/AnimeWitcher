@@ -32,6 +32,7 @@ import 'widgets/home_section_header.dart';
 import 'widgets/home_watching_episodes.dart';
 import 'widgets/latest_manga_chapters_section.dart';
 import 'widgets/media_horizontal_list.dart';
+import 'widgets/tv_focus_info_panel.dart';
 import 'view_all_screen.dart';
 import '../../../shared/widgets/loading_indicator.dart';
 
@@ -218,6 +219,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _isTv = false;
   bool _tvNavInFlight = false;
 
+  /// Focused-card info for the fixed TV panel; card reporters write it,
+  /// only the panel rebuilds when it changes.
+  final _tvInfoNotifier = ValueNotifier<TvCardInfo?>(null);
+
   // Captured in build for the key handlers, which run outside it.
   Size _viewportSize = Size.zero;
 
@@ -232,6 +237,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       duration: kThemeAnimationDuration,
     );
     _scrollController.addListener(_onScroll);
+    FocusManager.instance.addListener(_rememberRowFocus);
     // These rails are native-only. Warm them when that source becomes
     // active, without creating unused ranking work for external catalogues.
     ref.listenManual(
@@ -275,6 +281,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   void dispose() {
     _prefetchTimer?.cancel();
+    FocusManager.instance.removeListener(_rememberRowFocus);
+    _tvInfoNotifier.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _menuFocusNode.dispose();
@@ -415,10 +423,53 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // TV D-pad sequence: menu -> hero -> Play -> each section's header
-  // actions -> its rail -> next section ... Up retraces it. Left/Right
+  // TV D-pad sequence: menu -> hero -> Play -> each section's rail ->
+  // next section's rail ... Header actions (view-all, clear) are
+  // asymmetric: Down from the row above SKIPS the header and lands on
+  // the section's cards, Up from those cards lands on the header
+  // first, Up again reaches the previous row, and Down from the header
+  // enters its cards. A header with no rail under it (empty section)
+  // is never skipped, or its action would be unreachable. Left/Right
   // walk within a rail (handled by PagedRail) or header row.
   // ---------------------------------------------------------------------------
+
+  /// Row position memory: record every stop focus lands on, not only
+  /// the one held when Up/Down leaves the row — leaving via the dock,
+  /// menu button, or a pushed page must also return to the same card.
+  void _rememberRowFocus() {
+    if (!_isTv || !mounted) return;
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null || primary == _menuFocusNode) return;
+    if (!primary.ancestors.contains(_homeFocusScopeNode)) return;
+    final rows = _collectHomeRows();
+    final index = _currentRowIndex(rows, primary);
+    if (index < 0) return;
+    final row = rows[index];
+    if (row.nodes.contains(primary)) {
+      _lastFocusedByRow[row.key] = primary;
+    }
+  }
+
+  /// Index of the row Down/Up from [fromIndex] lands on, or -1 when
+  /// there is none in the built rows. Down skips a header whose rail
+  /// follows it; Up never skips.
+  int _adjacentRowIndex(
+    List<_HomeRow> rows,
+    int fromIndex, {
+    required bool down,
+  }) {
+    var index = fromIndex + (down ? 1 : -1);
+    if (down) {
+      while (index >= 0 &&
+          index < rows.length &&
+          rows[index].kind == _HomeRowKind.header &&
+          index + 1 < rows.length &&
+          rows[index + 1].kind == _HomeRowKind.rail) {
+        index++;
+      }
+    }
+    return index >= 0 && index < rows.length ? index : -1;
+  }
 
   Rect? _focusRect(FocusNode node) {
     final renderObject = node.context?.findRenderObject();
@@ -523,10 +574,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return null;
   }
 
-  /// The stop to land on when entering [row]: the remembered stop if it
-  /// is still on screen horizontally, else a rail's first visible card
-  /// (Home shelves run right-to-left, so the rightmost visible card),
-  /// never a cached off-screen card or a card's nested icon action.
+  /// The stop to land on when entering [row]: the remembered stop —
+  /// returning to a row lands on the same card, even if the rail has
+  /// since scrolled it off-screen horizontally (focusing it centres it
+  /// again) — else a rail's first visible card (Home shelves run
+  /// right-to-left, so the rightmost visible card), never a cached
+  /// off-screen card or a card's nested icon action.
   FocusNode _rowEntryNode(_HomeRow row, {required bool movingDown}) {
     switch (row.kind) {
       case _HomeRowKind.hero:
@@ -536,7 +589,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             : (_heroPlayNode() ?? _heroFocusNode);
       case _HomeRowKind.header:
       case _HomeRowKind.single:
-        return row.nodes.first;
+        final rememberedHeader = _lastFocusedByRow[row.key];
+        return rememberedHeader != null &&
+                row.nodes.contains(rememberedHeader)
+            ? rememberedHeader
+            : row.nodes.first;
       case _HomeRowKind.rail:
         final width = _viewportSize.width;
         bool visibleHorizontally(FocusNode node) {
@@ -545,9 +602,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         }
 
         final remembered = _lastFocusedByRow[row.key];
-        if (remembered != null &&
-            row.nodes.contains(remembered) &&
-            visibleHorizontally(remembered)) {
+        if (remembered != null && row.nodes.contains(remembered)) {
           return remembered;
         }
         final rects = <FocusNode, Rect>{
@@ -598,12 +653,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             curve: Curves.easeOutCubic,
           );
         }
-      } else if (rect.top < 0 || rect.bottom > height) {
+      } else if (rect.top < 0 ||
+          rect.bottom > height - TvFocusInfoPanel.reservedHeight) {
         // CardsWrapper also centres its rail; this covers header actions
         // and plain InkWell cards (news), which do not scroll themselves.
+        // The alignment keeps the row's bottom above the fixed info
+        // panel and dock instead of centring it behind them.
+        final available = height - TvFocusInfoPanel.reservedHeight;
+        final alignment = row.kind == _HomeRowKind.header
+            ? 0.3
+            : rect.height >= available
+            ? 0.0
+            : ((available - rect.height) / (height - rect.height)).clamp(
+                0.0,
+                0.5,
+              );
         Scrollable.ensureVisible(
           node.context!,
-          alignment: row.kind == _HomeRowKind.header ? 0.3 : 0.5,
+          alignment: alignment,
           duration: const Duration(milliseconds: 150),
           curve: Curves.easeOutCubic,
         );
@@ -638,13 +705,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted) return;
         final rows = _collectHomeRows();
+        // First built row in the travel direction, with Down's header
+        // skip applied. A header at the edge of the built rows may
+        // still gain its rail after another scroll step, so keep
+        // revealing instead of landing on it early.
         _HomeRow? next;
-        for (final row in rows) {
+        var nextIndex = -1;
+        for (var i = 0; i < rows.length; i++) {
+          final row = rows[i];
           if (down
               ? row.contentTop > fromContentTop + 1
               : row.contentTop < fromContentTop - 1) {
             next = row;
+            nextIndex = i;
             if (down) break;
+          }
+        }
+        if (next != null && down && next.kind == _HomeRowKind.header) {
+          if (nextIndex + 1 < rows.length &&
+              rows[nextIndex + 1].kind == _HomeRowKind.rail) {
+            next = rows[nextIndex + 1];
+          } else if (position.pixels < position.maxScrollExtent - 1) {
+            next = null;
           }
         }
         if (next != null) {
@@ -677,8 +759,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (current.nodes.contains(primary)) {
       _lastFocusedByRow[current.key] = primary;
     }
-    final targetIndex = index + (down ? 1 : -1);
-    if (targetIndex >= 0 && targetIndex < rows.length) {
+    final targetIndex = _adjacentRowIndex(rows, index, down: down);
+    if (targetIndex >= 0) {
+      // Down's header skip needs the rail built to know it exists. A
+      // header at the edge of the built rows with more content below
+      // goes through scroll-reveal instead of landing on view-all.
+      if (down &&
+          rows[targetIndex].kind == _HomeRowKind.header &&
+          targetIndex == rows.length - 1 &&
+          _scrollController.hasClients &&
+          _scrollController.offset <
+              _scrollController.position.maxScrollExtent - 1) {
+        _scrollAndMoveHomeFocus(
+          down: true,
+          fromContentTop: current.contentTop,
+        ).ignore();
+        return;
+      }
       _focusHomeRow(rows[targetIndex], movingDown: down);
       return;
     }
@@ -714,8 +811,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   void _focusFirstHomeRow() {
     final rows = _collectHomeRows();
-    if (rows.isNotEmpty) {
-      _focusHomeRow(rows.first, movingDown: true);
+    final firstIndex = _adjacentRowIndex(rows, -1, down: true);
+    if (firstIndex >= 0) {
+      _focusHomeRow(rows[firstIndex], movingDown: true);
     } else if (_scrollController.hasClients &&
         _scrollController.offset <
             _scrollController.position.maxScrollExtent - 1) {
@@ -824,32 +922,45 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: _onHomeKeyEvent,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: _buildBody(
-                  context,
-                  homeDataAsync,
-                  hasContinueWatching: hasContinueWatching,
-                  showNewsOnHome: showNewsOnHome,
-                  isWidescreen: isWidescreen,
+          child: TvFocusInfoScope(
+            notifier: _tvInfoNotifier,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: _buildBody(
+                    context,
+                    homeDataAsync,
+                    hasContinueWatching: hasContinueWatching,
+                    showNewsOnHome: showNewsOnHome,
+                    isWidescreen: isWidescreen,
+                  ),
                 ),
-              ),
-              // The side menu's button, over the artwork in the corner the
-              // menu comes from; nothing in the other layouts. On TV it is
-              // the first stop of the D-pad sequence: Up from the hero
-              // lands here, Down returns to the hero/content.
-              Positioned(
-                top: MediaQuery.viewPaddingOf(context).top + 8,
-                left: 12,
-                child: AppSideMenuButton(
-                  overArtwork: true,
-                  isTv: _isTv,
-                  focusNode: _menuFocusNode,
-                  onNavigateDown: _focusFirstHomeRow,
+                // Fixed TV info panel for the focused rail card,
+                // above the dock. Reporters only write on TV, so the
+                // panel stays empty (and unbuilt) on phones.
+                if (_isTv)
+                  Positioned(
+                    left: 48,
+                    right: 48,
+                    bottom: TvFocusInfoPanel.bottomOffset,
+                    child: TvFocusInfoPanel(notifier: _tvInfoNotifier),
+                  ),
+                // The side menu's button, over the artwork in the corner
+                // the menu comes from; nothing in the other layouts. On
+                // TV it is the first stop of the D-pad sequence: Up from
+                // the hero lands here, Down returns to the hero/content.
+                Positioned(
+                  top: MediaQuery.viewPaddingOf(context).top + 8,
+                  left: 12,
+                  child: AppSideMenuButton(
+                    overArtwork: true,
+                    isTv: _isTv,
+                    focusNode: _menuFocusNode,
+                    onNavigateDown: _focusFirstHomeRow,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

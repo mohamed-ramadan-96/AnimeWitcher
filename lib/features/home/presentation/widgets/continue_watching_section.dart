@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -13,6 +14,7 @@ import 'package:animewitcher/core/domain/entity/multimedia_item.dart'
     show MultimediaContentType;
 import 'package:animewitcher/core/utils/responsive_breakpoints.dart';
 import 'package:animewitcher/core/extensions/extension_manager.dart';
+import 'package:animewitcher/core/router/app_router.dart' show OpenDetailsRoute;
 import 'package:animewitcher/core/utils/layout_constants.dart';
 import 'package:animewitcher/core/utils/localized_text.dart';
 
@@ -58,6 +60,64 @@ class _ContinueWatchingSectionState
   bool Function()? _pendingResume;
   bool _clearing = false;
   bool _saving = false;
+
+  // TV long-press OK opens details instead of the card's actions sheet.
+  // The card file owns tap/long-press, so the section observes the remote
+  // key at the root handler (which runs before focus dispatch) and
+  // swallows the repeat/up pair only when it acts. Short OK is untouched:
+  // it still reaches the card and resumes directly from the saved
+  // position via playFromContinueWatching.
+  HistoryItem? _focusedHistory;
+  LogicalKeyboardKey? _heldSelectKey;
+  bool _longPressHandled = false;
+  bool _openingDetails = false;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onRemoteKey);
+  }
+
+  bool _onRemoteKey(KeyEvent event) {
+    if (!mounted || !context.isTv) return false;
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.select &&
+        key != LogicalKeyboardKey.enter) {
+      return false;
+    }
+    if (event is KeyDownEvent) {
+      if (_focusedHistory != null) {
+        _heldSelectKey = key;
+        _longPressHandled = false;
+      }
+      return false;
+    }
+    if (event is KeyRepeatEvent) {
+      if (_heldSelectKey != key) return false;
+      if (_longPressHandled) return true;
+      final history = _focusedHistory;
+      if (history == null || !widget.items.contains(history)) return false;
+      _longPressHandled = true;
+      if (!_openingDetails &&
+          _pendingResume == null &&
+          TickerMode.getValuesNotifier(context).value.enabled) {
+        _openingDetails = true;
+        history.item.openDetails(context).whenComplete(() {
+          _openingDetails = false;
+        });
+      }
+      // Swallow the repeat so the card does not also open its sheet, and
+      // the matching key-up below so it does not resume on release.
+      return true;
+    }
+    if (event is KeyUpEvent && _heldSelectKey == key) {
+      final handled = _longPressHandled;
+      _heldSelectKey = null;
+      _longPressHandled = false;
+      return handled;
+    }
+    return false;
+  }
 
   int get _catalogRevision =>
       ref.read(accountDataRevisionProvider.notifier).catalogRevision;
@@ -256,6 +316,7 @@ class _ContinueWatchingSectionState
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onRemoteKey);
     _flightSources?.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -383,28 +444,49 @@ class _ContinueWatchingSectionState
                       // the SizedBox(width:) would be overridden and the card
                       // would stretch across the whole stride (losing the
                       // 16px gap). Padding deflates the constraints instead.
+                      final card = ContinueWatchingCard(
+                        historyItem: historyItem,
+                        onResume:
+                            widget.usesLiveHistory &&
+                                slot is _ResumeKey &&
+                                historyItem.lastEpisodeUrl
+                                        ?.trim()
+                                        .isNotEmpty ==
+                                    true
+                            ? (card, history) =>
+                                  _resumeFromSlot(card, history, slot)
+                            : null,
+                        flightSourceRegistry: sources,
+                        flightSourceIdentity: slot is _ResumeKey
+                            ? slot.flightIdentity(historyItem)
+                            : null,
+                        width: width,
+                        isLarge: isLarge,
+                      );
                       return Padding(
                         key: slot,
                         padding: const EdgeInsetsDirectional.only(end: spacing),
-                        child: ContinueWatchingCard(
-                          historyItem: historyItem,
-                          onResume:
-                              widget.usesLiveHistory &&
-                                  slot is _ResumeKey &&
-                                  historyItem.lastEpisodeUrl
-                                          ?.trim()
-                                          .isNotEmpty ==
-                                      true
-                              ? (card, history) =>
-                                    _resumeFromSlot(card, history, slot)
-                              : null,
-                          flightSourceRegistry: sources,
-                          flightSourceIdentity: slot is _ResumeKey
-                              ? slot.flightIdentity(historyItem)
-                              : null,
-                          width: width,
-                          isLarge: isLarge,
-                        ),
+                        // Track which card holds D-pad focus for the TV
+                        // long-press handler above. Off TV the tree is
+                        // exactly as before.
+                        child: context.isTv
+                            ? Focus(
+                                canRequestFocus: false,
+                                skipTraversal: true,
+                                includeSemantics: false,
+                                onFocusChange: (hasFocus) {
+                                  if (hasFocus) {
+                                    _focusedHistory = historyItem;
+                                  } else if (identical(
+                                    _focusedHistory,
+                                    historyItem,
+                                  )) {
+                                    _focusedHistory = null;
+                                  }
+                                },
+                                child: card,
+                              )
+                            : card,
                       );
                     },
                   ),

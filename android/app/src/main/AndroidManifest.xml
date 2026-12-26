@@ -126,6 +126,17 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" />
         </intent>
+        <!-- TV voice search: without these, package visibility hides
+             the system speech recognizer from resolveActivity on
+             Android 11+ and the mic button never appears. The
+             recognizer activity owns the microphone, so no
+             RECORD_AUDIO permission is declared. -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 </manifest>
 

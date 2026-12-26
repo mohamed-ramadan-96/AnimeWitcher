@@ -59,6 +59,13 @@ class _HomeSectionHeaderState extends State<HomeSectionHeader> {
     final topPadding = widget.topPadding;
     final bottomPadding = widget.bottomPadding;
     final isDesktop = context.isDesktop;
+    // TV rails inset 48dp for overscan; the header follows so the
+    // title aligns with the first card.
+    final horizontalPadding = context.isTv
+        ? 48.0
+        : isDesktop
+        ? LayoutConstants.dashboardContentPadding
+        : LayoutConstants.spacingMd;
     final titleSize = isDesktop ? 24.0 : 20.0;
     final scaledTitle = MediaQuery.textScalerOf(context).scale(titleSize);
     final wrapTitle = scaledTitle > titleSize * 1.2;
@@ -119,13 +126,9 @@ class _HomeSectionHeaderState extends State<HomeSectionHeader> {
       skipTraversal: true,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
-          isDesktop
-              ? LayoutConstants.dashboardContentPadding
-              : LayoutConstants.spacingMd,
+          horizontalPadding,
           topPadding ?? LayoutConstants.spacingLg,
-          isDesktop
-              ? LayoutConstants.dashboardContentPadding
-              : LayoutConstants.spacingMd,
+          horizontalPadding,
           bottomPadding,
         ),
         child: FocusTraversalGroup(

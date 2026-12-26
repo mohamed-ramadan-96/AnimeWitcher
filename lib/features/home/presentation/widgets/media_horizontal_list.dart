@@ -8,14 +8,18 @@ import '../../../../core/router/app_router.dart';
 
 import '../../../../shared/widgets/card_flight.dart';
 import '../../../../shared/widgets/multimedia_card.dart';
+import '../../../../shared/widgets/new_episodes_badge.dart';
 import '../view_all_screen.dart';
 import '../../../../core/domain/entity/multimedia_item.dart';
 import '../../../../core/extensions/base_provider.dart';
 import '../../../../core/extensions/home_section_titles.dart';
 import '../../../../core/utils/catalog_label.dart';
 import '../../../../core/utils/image_utils.dart';
+import '../../../../core/utils/responsive_breakpoints.dart';
 import 'home_poster_rail_layout.dart';
 import 'home_shelf_rail.dart';
+import 'tv_card_quick_actions.dart';
+import 'tv_focus_info_panel.dart';
 
 class MediaHorizontalList extends StatefulWidget {
   final String title;
@@ -212,14 +216,22 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
         : MultimediaCardTiming.catalog;
     final (:cardWidth, :listHeight, :spacing, :horizontalPadding) =
         homePosterRailLayout(context, isPortrait: isPortrait);
+    // Captured for card quick actions: a rail card can be evicted while
+    // its sheet is open, the shelf itself stays mounted under it.
+    final shelfContext = context;
     return buildHomeShelfFrame(
       title: widget.title,
       // No arrows: the rail is dragged with the mouse and carried by
       // the wheel, and a pair of chevrons in every header was two more
       // things to look at on a page made of artwork.
       onViewAll: widget.showViewAll
-          ? () {
-              ViewAllRoute(
+          ? () async {
+              // TV: Back from the view-all grid returns focus to the
+              // exact stop that opened it (the view-all button), not
+              // to the top of Home. The row's remembered card is one
+              // Down away from there.
+              final restoreFocus = FocusManager.instance.primaryFocus;
+              await ViewAllRoute(
                 $extra: ViewAllRouteExtra(
                   title: widget.title,
                   initialMediaList: widget.viewAllSeed ?? widget.mediaList,
@@ -232,6 +244,12 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
                   highlightWatching: widget.highlightWatchingInViewAll,
                 ),
               ).push<void>(context);
+              if (mounted &&
+                  restoreFocus != null &&
+                  restoreFocus.context != null &&
+                  restoreFocus.canRequestFocus) {
+                restoreFocus.requestFocus();
+              }
             }
           : null,
       railHeight: listHeight,
@@ -260,34 +278,69 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
                 // the card at [cardWidth] with [spacing] as the trailing
                 // gap. The ValueKey is load-bearing: home_rails_rtl_test
                 // locates rail items through it.
+                final card = MultimediaCard.fromItem(
+                  // A refresh can replace a pressed slot before pointer-up.
+                  // A metadata-only edit still belongs to the same route.
+                  // A missing URL identifies no work. Keep the exact
+                  // mounted item only, within this shelf's current scope.
+                  key: missingFlightUrl
+                      ? ValueKey((flightSources, ObjectKey(item)))
+                      : ValueKey((item.provider, item.url, item.contentType)),
+                  item: item,
+                  flightSourceRegistry: missingFlightUrl
+                      ? null
+                      : flightSources,
+                  timing: timing,
+                  heroTag: uniqueTag,
+                  highlightWatching: widget.highlightedWatching.contains(
+                    item,
+                  ),
+                  isPortrait: isPortrait,
+                  // TV quick actions (Play / add to library) on a
+                  // long press of OK; phones keep no long-press here.
+                  onLongPress: context.isTv
+                      ? () => showTvCardQuickActions(shelfContext, item)
+                      : null,
+                  onTap: () {
+                    if (widget.onTap != null) {
+                      widget.onTap!(item);
+                    } else {
+                      item.openDetails(context);
+                    }
+                  },
+                );
+                // TV-only new-episode badge on the latest-episodes rail,
+                // opposite the watching indicator (physical top-right).
+                // Off TV the card tree is exactly as before.
+                final showBadge =
+                    context.isTv &&
+                    timing == MultimediaCardTiming.latestEpisode;
                 return Padding(
                   key: ValueKey('${widget.title}-rail-$index'),
                   padding: EdgeInsetsDirectional.only(end: spacing),
-                  child: MultimediaCard.fromItem(
-                    // A refresh can replace a pressed slot before pointer-up.
-                    // A metadata-only edit still belongs to the same route.
-                    // A missing URL identifies no work. Keep the exact
-                    // mounted item only, within this shelf's current scope.
-                    key: missingFlightUrl
-                        ? ValueKey((flightSources, ObjectKey(item)))
-                        : ValueKey((item.provider, item.url, item.contentType)),
+                  // Feeds Home's fixed TV info panel on focus; inert
+                  // (returns the child untouched) off TV.
+                  child: TvCardInfoReporter.fromItem(
+                    context: context,
                     item: item,
-                    flightSourceRegistry: missingFlightUrl
-                        ? null
-                        : flightSources,
-                    timing: timing,
-                    heroTag: uniqueTag,
-                    highlightWatching: widget.highlightedWatching.contains(
-                      item,
-                    ),
-                    isPortrait: isPortrait,
-                    onTap: () {
-                      if (widget.onTap != null) {
-                        widget.onTap!(item);
-                      } else {
-                        item.openDetails(context);
-                      }
-                    },
+                    child: showBadge
+                        ? Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              card,
+                              Positioned(
+                                top: 6,
+                                left: 6,
+                                child: NewEpisodesBadge(
+                                  item: item,
+                                  followed: widget.highlightedWatching
+                                      .contains(item),
+                                  recentlyAdded: true,
+                                ),
+                              ),
+                            ],
+                          )
+                        : card,
                   ),
                 );
               },

@@ -46,6 +46,8 @@ import 'package:animewitcher/core/utils/localized_text.dart';
 import 'search_filter_display_label.dart';
 
 import '../data/recent_searches.dart';
+import 'voice_search.dart';
+import 'widgets/voice_search_button.dart';
 import 'widgets/search_start_page.dart';
 import 'widgets/search_instant_results.dart';
 import 'widgets/phone_suggestion_box.dart';
@@ -95,6 +97,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   // over by the field/results intercepts.
   final FocusNode _firstFilterChipFocusNode = FocusNode();
   final FocusNode _instantFirstTabFocusNode = FocusNode();
+  // TV voice search: the mic sits between the field and sort/filter.
+  // It only mounts once the device proves it has a recognizer, so a TV
+  // without one never shows a dead button.
+  final FocusNode _voiceButtonFocusNode = FocusNode();
+  final _voiceAvailable = ValueNotifier<bool>(false);
+  final _voiceBusy = ValueNotifier<bool>(false);
+  bool _voiceCheckStarted = false;
   final _recentHistory = GlobalKey<SearchStartPageState>();
   final _resultsUnderHeader = ValueNotifier(false);
   late final _resultsScrollController = ScrollController(
@@ -165,6 +174,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             _requestFirstResultFocus()) {
           return KeyEventResult.handled;
         }
+      }
+      return KeyEventResult.ignored;
+    };
+
+    // Mic traversal: Left retraces to the field, Down follows the same
+    // path Down-from-field takes (instant tabs, chips, recents, first
+    // result). Right is left to directional traversal, which finds the
+    // sort/filter actions beside it.
+    _voiceButtonFocusNode.onKeyEvent = (_, event) {
+      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+        _requestSearchFocus();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+          _requestFirstResultFocus()) {
+        return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
     };
@@ -303,6 +329,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _firstResultFocusNode.dispose();
     _firstFilterChipFocusNode.dispose();
     _instantFirstTabFocusNode.dispose();
+    _voiceButtonFocusNode.dispose();
+    _voiceAvailable.dispose();
+    _voiceBusy.dispose();
     super.dispose();
   }
 
@@ -640,6 +669,78 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     // dismisses the keyboard only when the user starts dragging a scroll view.
   }
 
+  /// One availability probe, started the first time this screen builds
+  /// as TV (the device profile can arrive after the first frame). The
+  /// mic stays unmounted until the probe proves a recognizer exists.
+  Future<void> _checkVoiceAvailability() async {
+    final available = await VoiceSearch.isAvailable();
+    if (mounted && available) _voiceAvailable.value = true;
+  }
+
+  Future<void> _startVoiceSearch() async {
+    if (_voiceBusy.value) return;
+    _voiceBusy.value = true;
+    try {
+      final text = await VoiceSearch.recognize(
+        prompt: appText(
+          context,
+          english: 'Say the anime or manga title…',
+          arabic: 'قل اسم الأنمي أو المانجا…',
+        ),
+      );
+      if (!mounted) return;
+      // Null is the user backing out of the recognizer: stay silent.
+      // A heard title goes through the exact submit path typed text
+      // takes, so it fills the field, commits the query and records
+      // the recent search.
+      if (text != null) _submitSearch(text);
+    } on VoiceSearchException catch (error) {
+      if (!mounted) return;
+      if (error.failure == VoiceSearchFailure.unavailable) {
+        // The recognizer vanished between probe and press; retire the
+        // button instead of leaving a dead stop in the traversal.
+        _voiceAvailable.value = false;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(switch (error.failure) {
+            VoiceSearchFailure.unavailable => appText(
+              context,
+              english: 'Voice search is not available on this device',
+              arabic: 'البحث الصوتي غير متاح على هذا الجهاز',
+            ),
+            VoiceSearchFailure.noMatch => appText(
+              context,
+              english: "Didn't catch that, try again",
+              arabic: 'لم أسمع شيئًا، حاول مرة أخرى',
+            ),
+            VoiceSearchFailure.alreadyRunning ||
+            VoiceSearchFailure.unknown => appText(
+              context,
+              english: 'Could not start voice search',
+              arabic: 'تعذّر بدء البحث الصوتي',
+            ),
+          }),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        _voiceBusy.value = false;
+        // The recognizer activity held the foreground; put D-pad focus
+        // back where the user left it (the mic), or on the field if
+        // the mic just retired itself above.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (_voiceAvailable.value) {
+            _voiceButtonFocusNode.requestFocus();
+          } else {
+            _requestSearchFocus();
+          }
+        });
+      }
+    }
+  }
+
   Future<void> _retrySearch() async {
     _resetResultsScrollPosition();
     await ref.read(searchPagedResultsProvider.notifier).retry();
@@ -659,6 +760,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final domainCapabilities = domain.capabilities;
 
     if (isWidescreen) {
+      // TV-only voice search; phones/tablets/desktop never probe or
+      // mount the mic, so their toolbar is byte-for-byte as before.
+      if (isTv && !_voiceCheckStarted) {
+        _voiceCheckStarted = true;
+        unawaited(_checkVoiceAvailability());
+      }
       final headerExtent = SearchHeaderBar.extentForField(fieldExtent);
       final filters = ref.watch(searchProviderFiltersProvider);
       // Loading the editor should not rebuild the sort menu's descriptors.
@@ -694,14 +801,28 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     const AppProgressiveHeaderBackdrop(),
                     Align(
                       alignment: Alignment.bottomCenter,
-                      child: SearchHeaderBar(
-                        textController: _controller,
-                        displayText: _fieldText,
-                        searchFocusNode: _focusNode,
-                        clearButtonFocusNode: _clearButtonFocusNode,
-                        onSubmitted: _submitSearch,
-                        onChanged: _onSearchDraftChanged,
-                        actions: (_) => actions,
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _voiceAvailable,
+                        builder: (_, voiceAvailable, _) => SearchHeaderBar(
+                          textController: _controller,
+                          displayText: _fieldText,
+                          searchFocusNode: _focusNode,
+                          clearButtonFocusNode: _clearButtonFocusNode,
+                          onSubmitted: _submitSearch,
+                          onChanged: _onSearchDraftChanged,
+                          actions: (_) => actions,
+                          voiceAction: isTv && voiceAvailable
+                              ? ValueListenableBuilder<bool>(
+                                  valueListenable: _voiceBusy,
+                                  builder: (_, busy, _) => VoiceSearchButton(
+                                    focusNode: _voiceButtonFocusNode,
+                                    busy: busy,
+                                    onPressed: () =>
+                                        unawaited(_startVoiceSearch()),
+                                  ),
+                                )
+                              : null,
+                        ),
                       ),
                     ),
                   ],

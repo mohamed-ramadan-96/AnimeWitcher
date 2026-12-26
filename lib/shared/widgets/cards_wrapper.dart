@@ -119,13 +119,18 @@ class _CardsWrapperState extends State<CardsWrapper>
   }
 
   void _updateAnimation() {
-    // In D-pad/keyboard mode the border+glow is the focus indicator; skip scale
-    // to prevent edge items from overflowing the viewport. On TV skip it
-    // entirely, hover included: scaling a poster re-rasters it on every
-    // focus move on a weak GPU, and the focus ring already marks the card.
+    // In D-pad/keyboard mode the border+glow is the focus indicator; skip
+    // scale on phones/desktops to prevent edge items from overflowing
+    // the viewport. On TV the focused card grows slightly instead: the
+    // scale is a paint transform on the already-decoded poster (the
+    // retained-child path never relayouts or re-decodes), and only the
+    // one focused card animates, so the weak TV GPU pays for a single
+    // transform per focus move. Hover never scales on TV.
     final isDpad =
         FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
-    final shouldScale = !_isTv && (_isHovered || (_isFocused && !isDpad));
+    final shouldScale = _isTv
+        ? _isFocused
+        : (_isHovered || (_isFocused && !isDpad));
     // Fixed-size banners still pause on hover. Inserting a no-op scale
     // transition here would remount their Play button on first entry.
     if (shouldScale && widget.scaleFactor != 1) {

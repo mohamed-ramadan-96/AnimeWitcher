@@ -6,6 +6,7 @@ import '../../../../core/utils/responsive_breakpoints.dart';
 import 'home_section_header.dart';
 import 'home_shelf_rail.dart';
 import 'news_card.dart';
+import 'tv_focus_info_panel.dart';
 
 class NewsSection extends StatelessWidget {
   const NewsSection({
@@ -62,7 +63,9 @@ class NewsSection extends StatelessWidget {
                 // 200 content + a ten-point gap inside each fixed stride.
                 stride: 210,
                 gap: 10,
-                inset: isDesktop
+                inset: context.isTv
+                    ? 48
+                    : isDesktop
                     ? LayoutConstants.dashboardContentPadding
                     : LayoutConstants.spacingMd,
                 itemBuilder: (context, index) {
@@ -75,15 +78,21 @@ class NewsSection extends StatelessWidget {
                   return Padding(
                     key: ValueKey('news-rail-${item.id}'),
                     padding: const EdgeInsetsDirectional.only(end: 10),
-                    child: NewsCard(
-                      item: item,
-                      compact: true,
-                      onOpen: onOpen == null || canOpen?.call(item) == false
-                          ? null
-                          : () => onOpen!(item),
-                      onAnimeTap: onAnimeTap == null
-                          ? null
-                          : () => onAnimeTap!(item),
+                    // News cards are plain InkWells, so the reporter
+                    // also provides the TV focus grow.
+                    child: TvCardInfoReporter(
+                      title: item.title,
+                      scaleOnFocus: true,
+                      child: NewsCard(
+                        item: item,
+                        compact: true,
+                        onOpen: onOpen == null || canOpen?.call(item) == false
+                            ? null
+                            : () => onOpen!(item),
+                        onAnimeTap: onAnimeTap == null
+                            ? null
+                            : () => onAnimeTap!(item),
+                      ),
                     ),
                   );
                 },

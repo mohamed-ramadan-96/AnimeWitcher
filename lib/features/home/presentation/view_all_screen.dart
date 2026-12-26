@@ -12,9 +12,13 @@ import '../../../core/utils/catalog_label.dart';
 import '../../../core/utils/image_utils.dart';
 import '../../../core/utils/localized_text.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/anime_catalog_shimmer.dart';
 import '../../../shared/widgets/catalog_page.dart';
 import '../../../shared/widgets/multimedia_card.dart';
 import 'widgets/home_watching_episodes.dart';
+import 'widgets/tv_card_quick_actions.dart';
+import 'widgets/tv_catalog_grid.dart';
+import 'widgets/tv_focus_info_panel.dart';
 
 enum ViewAllCategory {
   popularMovies,
@@ -401,6 +405,43 @@ class _ViewAllScreenState extends State<ViewAllScreen> {
     super.dispose();
   }
 
+  Widget _buildCard(
+    BuildContext context,
+    MultimediaItem item,
+    int index,
+    MultimediaCardTiming timing,
+    Set<MultimediaItem> watching,
+  ) {
+    final uniqueTag = heroTagWithId(
+      'view_all_${widget.category.name}',
+      item,
+      index,
+    );
+    return TvCardInfoReporter.fromItem(
+      context: context,
+      item: item,
+      child: MultimediaCard.fromItem(
+        key: ValueKey(_itemKey(item)),
+        item: item,
+        timing: timing,
+        heroTag: uniqueTag,
+        isPortrait: _isPortrait,
+        highlightWatching: watching.contains(item),
+        // TV quick actions on long-press OK; inert on phones.
+        onLongPress: context.isTv
+            ? () => showTvCardQuickActions(context, item)
+            : null,
+        onTap: () {
+          if (widget.onTap != null) {
+            widget.onTap!(item);
+          } else {
+            item.openDetails(context);
+          }
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = _isProvider ? _providerItems : widget.initialMediaList;
@@ -507,35 +548,41 @@ class _ViewAllScreenState extends State<ViewAllScreen> {
               : null,
           bottomPadding: 16,
           itemCount: items.length,
-          itemBuilder: (context, index) {
-            final item = items[index];
-            final uniqueTag = heroTagWithId(
-              'view_all_${widget.category.name}',
-              item,
-              index,
-            );
-            return MultimediaCard.fromItem(
-              key: ValueKey(_itemKey(item)),
-              item: item,
-              timing: timing,
-              heroTag: uniqueTag,
-              isPortrait: _isPortrait,
-              highlightWatching: watching.contains(item),
-              onTap: () {
-                if (widget.onTap != null) {
-                  widget.onTap!(item);
-                } else {
-                  item.openDetails(context);
-                }
-              },
-            );
-          },
+          itemBuilder: (context, index) =>
+              _buildCard(context, items[index], index, timing, watching),
         );
+        // TV: large cards, fewer per row, deterministic row-by-row
+        // traversal and the fixed info panel. Loading/empty/error
+        // states keep the shared catalogue body.
+        Widget buildTvBody(Set<MultimediaItem> watching) => TvCatalogGrid(
+          scrollController: _scrollController,
+          topInset: topInset,
+          columns: tvCatalogColumns(context, isPortrait: _isPortrait),
+          childAspectRatio: childAspectRatio,
+          itemCount: items.length,
+          footerCount: isLoading
+              ? 5
+              : hasProviderLoadError && !useWideRetry
+              ? 1
+              : 0,
+          footerBuilder: (context, _) => isLoading
+              ? AnimePosterShimmer(isPortrait: _isPortrait)
+              : _ProviderPageLoadError(
+                  compact: true,
+                  onRetry: _retryProviderPage,
+                ),
+          itemBuilder: (context, index) =>
+              _buildCard(context, items[index], index, timing, watching),
+        );
+        final useTvGrid = context.isTv && items.isNotEmpty;
         final body = widget.highlightWatching && items.isNotEmpty
             ? HomeWatchingEpisodes(
                 items: items,
-                builder: (_, watching) => buildCatalogBody(watching),
+                builder: (_, watching) =>
+                    useTvGrid ? buildTvBody(watching) : buildCatalogBody(watching),
               )
+            : useTvGrid
+            ? buildTvBody(const {})
             : buildCatalogBody(const {});
         return NotificationListener<ScrollMetricsNotification>(
           onNotification: _onGridMetrics,

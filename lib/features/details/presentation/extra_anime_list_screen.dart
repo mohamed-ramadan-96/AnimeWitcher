@@ -13,6 +13,9 @@ import '../../../core/utils/franchise_works.dart';
 import '../../../core/utils/localized_text.dart';
 import '../../../shared/widgets/catalog_page.dart';
 import '../../../shared/widgets/multimedia_card.dart';
+import '../../home/presentation/widgets/tv_card_quick_actions.dart';
+import '../../home/presentation/widgets/tv_catalog_grid.dart';
+import '../../home/presentation/widgets/tv_focus_info_panel.dart';
 import 'widgets/details_poster_grid.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
 import '../../../shared/widgets/tv_entry_focus.dart';
@@ -165,28 +168,52 @@ class _FranchiseWorksScreenState extends State<FranchiseWorksScreen> {
         ),
         adaptiveHeader: true,
         onBack: () => Navigator.of(context).pop(),
-        builder: (context, topInset) => CatalogBody(
-          topInset: topInset,
-          itemsHaveRepaintBoundaries: true,
-          crossAxisSpacingFallback: detailsExtraTabCrossAxisSpacing,
-          mainAxisSpacingFallback: detailsExtraTabMainAxisSpacing,
-          itemCount: widget.works.length,
-          itemBuilder: (context, index) {
+        builder: (context, topInset) {
+          Widget buildCard(BuildContext context, int index) {
             final item = widget.works[index];
             final id = franchiseWorkId(
               item,
               fallbackProvider: widget.current.provider,
             );
-            return MultimediaCard.fromItem(
-              key: ValueKey(('franchise-all', id)),
+            return TvCardInfoReporter.fromItem(
+              context: context,
               item: item,
-              heroTag: heroTagWithUrl('franchise-all', item, index),
-              showRelationBadge: true,
-              isCurrentWork: id != null && id == currentId,
-              onTap: () => unawaited(_open(item)),
+              child: MultimediaCard.fromItem(
+                key: ValueKey(('franchise-all', id)),
+                item: item,
+                heroTag: heroTagWithUrl('franchise-all', item, index),
+                showRelationBadge: true,
+                isCurrentWork: id != null && id == currentId,
+                onLongPress: context.isTv
+                    ? () => showTvCardQuickActions(context, item)
+                    : null,
+                onTap: () => unawaited(_open(item)),
+              ),
             );
-          },
-        ),
+          }
+
+          // TV: large cards, row-by-row traversal, info panel.
+          if (context.isTv && widget.works.isNotEmpty) {
+            return TvCatalogGrid(
+              topInset: topInset,
+              columns: tvCatalogColumns(context, isPortrait: true),
+              childAspectRatio: MultimediaCardLayout.gridAspectRatio(
+                isPortrait: true,
+                isDesktop: true,
+              ),
+              itemCount: widget.works.length,
+              itemBuilder: buildCard,
+            );
+          }
+          return CatalogBody(
+            topInset: topInset,
+            itemsHaveRepaintBoundaries: true,
+            crossAxisSpacingFallback: detailsExtraTabCrossAxisSpacing,
+            mainAxisSpacingFallback: detailsExtraTabMainAxisSpacing,
+            itemCount: widget.works.length,
+            itemBuilder: buildCard,
+          );
+        },
       ),
     );
   }
@@ -340,9 +367,36 @@ class _ExtraAnimeListScreenState extends ConsumerState<ExtraAnimeListScreen> {
         ),
         adaptiveHeader: true,
         onBack: () => Navigator.of(context).pop(),
-        builder: (context, topInset) => CatalogBody(
-          topInset: topInset,
-          isLoading: _loading,
+        builder: (context, topInset) {
+          // TV: large cards, row-by-row traversal, info panel.
+          // Loading/empty/error states keep the shared body below.
+          if (context.isTv && _items.isNotEmpty) {
+            return TvCatalogGrid(
+              topInset: topInset,
+              columns: tvCatalogColumns(context, isPortrait: true),
+              childAspectRatio: MultimediaCardLayout.gridAspectRatio(
+                isPortrait: true,
+                isDesktop: true,
+              ),
+              itemCount: _items.length,
+              footerCount: _failed ? 1 : 0,
+              footerBuilder: (_, _) => Center(
+                child: IconButton(
+                  tooltip: appText(
+                    context,
+                    english: 'Retry refreshing results',
+                    arabic: 'إعادة محاولة تحديث النتائج',
+                  ),
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ),
+              itemBuilder: _buildCard,
+            );
+          }
+          return CatalogBody(
+            topInset: topInset,
+            isLoading: _loading,
           errorMessage: _failed
               ? appText(
                   context,
@@ -392,18 +446,28 @@ class _ExtraAnimeListScreenState extends ConsumerState<ExtraAnimeListScreen> {
           onRefresh: _load,
           crossAxisSpacingFallback: detailsExtraTabCrossAxisSpacing,
           mainAxisSpacingFallback: detailsExtraTabMainAxisSpacing,
-          itemCount: _items.length,
-          itemBuilder: (context, index) {
-            final item = _items[index];
-            return MultimediaCard.fromItem(
-              key: ValueKey('${widget.keyPrefix}-$index'),
-              item: item,
-              heroTag: heroTagWithUrl(widget.keyPrefix, item, index),
-              showRelationBadge: widget.showRelationBadge,
-              onTap: () => unawaited(_open(item)),
-            );
-          },
-        ),
+            itemCount: _items.length,
+            itemBuilder: (context, index) => _buildCard(context, index),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCard(BuildContext context, int index) {
+    final item = _items[index];
+    return TvCardInfoReporter.fromItem(
+      context: context,
+      item: item,
+      child: MultimediaCard.fromItem(
+        key: ValueKey('${widget.keyPrefix}-$index'),
+        item: item,
+        heroTag: heroTagWithUrl(widget.keyPrefix, item, index),
+        showRelationBadge: widget.showRelationBadge,
+        onLongPress: context.isTv
+            ? () => showTvCardQuickActions(context, item)
+            : null,
+        onTap: () => unawaited(_open(item)),
       ),
     );
   }

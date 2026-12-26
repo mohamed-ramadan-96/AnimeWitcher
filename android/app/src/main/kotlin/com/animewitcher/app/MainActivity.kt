@@ -1,5 +1,6 @@
 package com.animewitcher.app
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
@@ -13,6 +14,7 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.util.Rational
 import android.view.View
 import androidx.core.content.FileProvider
@@ -41,6 +43,12 @@ class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.animewitcher.app.player/pip"
     private val TV_CHANNEL = "com.animewitcher.app/tv_channel"
     private val PLAYER_CHANNEL = "com.animewitcher.app/external_player"
+    private val VOICE_CHANNEL = "com.animewitcher.app/voice_search"
+
+    // TV voice search: the recognizer activity's result returns here.
+    // Arbitrary but unlikely to collide with a plugin's request code.
+    private val VOICE_REQUEST_CODE = 22083
+    private var pendingVoiceResult: MethodChannel.Result? = null
 
     private val episodeOrientation = EpisodeOrientationStream(this)
     private var pipChannel: MethodChannel? = null
@@ -158,6 +166,107 @@ class MainActivity : FlutterActivity() {
             } else {
                 result.notImplemented()
             }
+        }
+
+        // Voice Search Channel (TV) — system recognizer activity via
+        // RecognizerIntent. The recognizer app owns the microphone, so
+        // no RECORD_AUDIO permission is needed here; Dart only ever
+        // receives the recognized text (or null when the user backs
+        // out). Dart probes "isAvailable" first and hides the mic
+        // button entirely on sets without a recognizer.
+        MethodChannel(messenger, VOICE_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isAvailable" -> result.success(isVoiceSearchAvailable())
+                "recognize" -> startVoiceRecognition(
+                    call.argument<String>("prompt"),
+                    result
+                )
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun voiceRecognitionIntent(prompt: String?): Intent {
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            // Free-form dictation, not web-search phrasing: titles are
+            // spoken as plain phrases.
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            // Arabic first (the catalogue is searched in Arabic), with
+            // English offered as an additional language for recognizers
+            // that support bilingual input — the extra is undocumented
+            // and simply ignored where unsupported. If ar-EG itself is
+            // unsupported, ONLY_RETURN_LANGUAGE_PREFERENCE=false lets
+            // the recognizer fall back to the device language instead
+            // of failing outright.
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-EG")
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
+            putExtra(
+                "android.speech.extra.ADDITIONAL_LANGUAGES",
+                arrayOf("en-US")
+            )
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            if (!prompt.isNullOrEmpty()) {
+                putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+            }
+        }
+    }
+
+    private fun isVoiceSearchAvailable(): Boolean {
+        // Needs the matching <queries> entry in the manifest, or
+        // package visibility hides the recognizer on Android 11+.
+        return voiceRecognitionIntent(null)
+            .resolveActivity(packageManager) != null
+    }
+
+    @Suppress("DEPRECATION") // startActivityForResult, as in onActivityResult
+    private fun startVoiceRecognition(prompt: String?, result: MethodChannel.Result) {
+        if (pendingVoiceResult != null) {
+            result.error("ALREADY_RUNNING", "Voice recognition already in progress", null)
+            return
+        }
+        if (!isVoiceSearchAvailable()) {
+            result.error("UNAVAILABLE", "No speech recognizer on this device", null)
+            return
+        }
+        pendingVoiceResult = result
+        try {
+            startActivityForResult(voiceRecognitionIntent(prompt), VOICE_REQUEST_CODE)
+        } catch (e: android.content.ActivityNotFoundException) {
+            pendingVoiceResult = null
+            result.error("UNAVAILABLE", e.message, null)
+        } catch (e: Exception) {
+            pendingVoiceResult = null
+            result.error("RECOGNIZE_ERROR", e.message, null)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        // Plugins still get every result, ours included.
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != VOICE_REQUEST_CODE) return
+        val pending = pendingVoiceResult ?: return
+        pendingVoiceResult = null
+        if (resultCode != Activity.RESULT_OK) {
+            // Backing out of the recognizer (and, on some sets, saying
+            // nothing) is a cancellation, not an error: Dart stays
+            // silent and keeps the current query.
+            pending.success(null)
+            return
+        }
+        val text = data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull { it.isNotBlank() }
+            ?.trim()
+        if (text.isNullOrEmpty()) {
+            pending.error("NO_MATCH", "Recognizer returned no text", null)
+        } else {
+            pending.success(text)
         }
     }
 
@@ -281,6 +390,13 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        // Never leave Dart awaiting a recognizer that can no longer
+        // report back; the reply is best-effort if the engine is gone.
+        try {
+            pendingVoiceResult?.error("UNAVAILABLE", "Activity destroyed", null)
+        } catch (_: Exception) {
+        }
+        pendingVoiceResult = null
         episodeOrientation.stop()
         pipSessionActive = false
         super.onDestroy()
