@@ -19,7 +19,6 @@ import '../../../../core/utils/responsive_breakpoints.dart';
 import 'home_poster_rail_layout.dart';
 import 'home_shelf_rail.dart';
 import 'tv_card_quick_actions.dart';
-import 'tv_focus_info_panel.dart';
 
 class MediaHorizontalList extends StatefulWidget {
   final String title;
@@ -318,30 +317,24 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
                 return Padding(
                   key: ValueKey('${widget.title}-rail-$index'),
                   padding: EdgeInsetsDirectional.only(end: spacing),
-                  // Feeds Home's fixed TV info panel on focus; inert
-                  // (returns the child untouched) off TV.
-                  child: TvCardInfoReporter.fromItem(
-                    context: context,
-                    item: item,
-                    child: showBadge
-                        ? Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              card,
-                              Positioned(
-                                top: 6,
-                                left: 6,
-                                child: NewEpisodesBadge(
-                                  item: item,
-                                  followed: widget.highlightedWatching
-                                      .contains(item),
-                                  recentlyAdded: true,
-                                ),
+                  child: showBadge
+                      ? Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            card,
+                            Positioned(
+                              top: 6,
+                              left: 6,
+                              child: NewEpisodesBadge(
+                                item: item,
+                                followed: widget.highlightedWatching
+                                    .contains(item),
+                                recentlyAdded: true,
                               ),
-                            ],
-                          )
-                        : card,
-                  ),
+                            ),
+                          ],
+                        )
+                      : card,
                 );
               },
             ),

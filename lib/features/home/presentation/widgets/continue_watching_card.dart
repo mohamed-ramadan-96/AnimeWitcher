@@ -34,7 +34,6 @@ import 'package:animewitcher/core/utils/artwork_quality.dart';
 import 'package:animewitcher/core/utils/episode_label.dart';
 
 import 'resume_history_owner.dart';
-import 'tv_focus_info_panel.dart';
 
 class ContinueWatchingCard extends ConsumerStatefulWidget {
   final HistoryItem historyItem;
@@ -677,17 +676,7 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
         ),
       ),
     );
-    // Feeds Home's fixed TV info panel on focus; inert off TV.
-    final infoMeta = [
-      if (hasPrimaryLabel) primaryLabel,
-      if (remainingLabel != null) remainingLabel,
-    ].join(' · ');
-    return TvCardInfoReporter(
-      title: title,
-      meta: infoMeta.isEmpty ? null : infoMeta,
-      synopsis: TvCardInfoReporter.plainSynopsis(item.description),
-      child: Semantics(button: true, child: card),
-    );
+    return Semantics(button: true, child: card);
   }
 }
 

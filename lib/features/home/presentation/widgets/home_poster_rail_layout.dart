@@ -17,7 +17,7 @@ homePosterRailLayout(BuildContext context, {required bool isPortrait}) {
   // TV uses the same natural sizing as every other layout: enlarging
   // the cards on TV only stretched the posters past their source
   // resolution and made them look low quality. The focused-card grow
-  // and info panel carry the TV readability instead.
+  // carries the TV readability instead.
   final spacing = isDesktop
       ? LayoutConstants.spacingLg
       : isHandsetLandscape

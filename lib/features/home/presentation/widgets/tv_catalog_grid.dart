@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'tv_focus_info_panel.dart';
 
 /// TV replacement for the shared catalogue grid on view-all pages.
 ///
@@ -15,7 +14,7 @@ import 'tv_focus_info_panel.dart';
 /// cells. This grid fixes the column count the caller asks for, walks
 /// Left/Right within a row (never wrapping into the next), Up/Down by
 /// exactly one row, grows the focused card (via CardsWrapper's TV
-/// focus scale) and feeds the fixed info panel. Phones never build it:
+/// focus scale). Phones never build it:
 /// callers gate on `context.isTv` and keep the shared grid otherwise.
 class TvCatalogGrid extends StatefulWidget {
   const TvCatalogGrid({
@@ -57,8 +56,6 @@ class _TvCatalogGridState extends State<TvCatalogGrid> {
     canRequestFocus: false,
     skipTraversal: true,
   );
-  final _infoNotifier = ValueNotifier<TvCardInfo?>(null);
-
   /// Wrapper node per built index. The wrapper itself is not a stop;
   /// its focusable descendant (the card) is.
   final _itemNodes = <int, FocusNode>{};
@@ -69,7 +66,6 @@ class _TvCatalogGridState extends State<TvCatalogGrid> {
   @override
   void dispose() {
     _scopeNode.dispose();
-    _infoNotifier.dispose();
     super.dispose();
   }
 
@@ -95,7 +91,7 @@ class _TvCatalogGridState extends State<TvCatalogGrid> {
     node.requestFocus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || node.context == null) return;
-      // Keep the focused row above the info panel and dock.
+      // Keep the focused row above the dock.
       Scrollable.ensureVisible(
         node.context!,
         alignment: 0.35,
@@ -242,63 +238,55 @@ class _TvCatalogGridState extends State<TvCatalogGrid> {
     _isRtl = Directionality.of(context) == TextDirection.rtl;
     _maybeEntryFocus();
     final total = widget.itemCount + widget.footerCount;
-    return TvFocusInfoScope(
-      notifier: _infoNotifier,
-      child: Stack(
-        children: [
-          Focus(
-            focusNode: _scopeNode,
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: _onGridKey,
-            child: GridView.builder(
-              controller: widget.scrollController,
-              // One row of cache past the viewport: enough for the
-              // next D-pad step, without decoding a wall of posters
-              // on a 2GB TV.
-              cacheExtent: 320,
-              padding: EdgeInsets.fromLTRB(
-                TvCatalogGrid.horizontalPadding,
-                widget.topInset + 16,
-                TvCatalogGrid.horizontalPadding,
-                TvFocusInfoPanel.reservedHeight,
-              ),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: widget.columns,
-                childAspectRatio: widget.childAspectRatio,
-                crossAxisSpacing: TvCatalogGrid.spacing,
-                mainAxisSpacing: TvCatalogGrid.spacing,
-              ),
-              itemCount: total,
-              itemBuilder: (context, index) {
-                final child = index < widget.itemCount
-                    ? widget.itemBuilder(context, index)
-                    : widget.footerBuilder?.call(
-                            context,
-                            index - widget.itemCount,
-                          ) ??
-                          const SizedBox.shrink();
-                return _TvGridItem(
-                  index: index,
-                  register: (node) => _itemNodes[index] = node,
-                  unregister: (node) {
-                    if (identical(_itemNodes[index], node)) {
-                      _itemNodes.remove(index);
-                    }
-                  },
-                  child: child,
-                );
-              },
+    return Stack(
+      children: [
+        Focus(
+          focusNode: _scopeNode,
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: _onGridKey,
+          child: GridView.builder(
+            controller: widget.scrollController,
+            // One row of cache past the viewport: enough for the
+            // next D-pad step, without decoding a wall of posters
+            // on a 2GB TV.
+            cacheExtent: 320,
+            padding: EdgeInsets.fromLTRB(
+              TvCatalogGrid.horizontalPadding,
+              widget.topInset + 16,
+              TvCatalogGrid.horizontalPadding,
+              // Dock clearance only (64dp dock + 24dp inset + margin).
+              100,
             ),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: widget.columns,
+              childAspectRatio: widget.childAspectRatio,
+              crossAxisSpacing: TvCatalogGrid.spacing,
+              mainAxisSpacing: TvCatalogGrid.spacing,
+            ),
+            itemCount: total,
+            itemBuilder: (context, index) {
+              final child = index < widget.itemCount
+                  ? widget.itemBuilder(context, index)
+                  : widget.footerBuilder?.call(
+                          context,
+                          index - widget.itemCount,
+                        ) ??
+                        const SizedBox.shrink();
+              return _TvGridItem(
+                index: index,
+                register: (node) => _itemNodes[index] = node,
+                unregister: (node) {
+                  if (identical(_itemNodes[index], node)) {
+                    _itemNodes.remove(index);
+                  }
+                },
+                child: child,
+              );
+            },
           ),
-          Positioned(
-            left: TvCatalogGrid.horizontalPadding,
-            right: TvCatalogGrid.horizontalPadding,
-            bottom: TvFocusInfoPanel.bottomOffset,
-            child: TvFocusInfoPanel(notifier: _infoNotifier),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

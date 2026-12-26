@@ -32,7 +32,6 @@ import 'widgets/home_section_header.dart';
 import 'widgets/home_watching_episodes.dart';
 import 'widgets/latest_manga_chapters_section.dart';
 import 'widgets/media_horizontal_list.dart';
-import 'widgets/tv_focus_info_panel.dart';
 import 'view_all_screen.dart';
 import '../../../shared/widgets/loading_indicator.dart';
 
@@ -217,11 +216,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   );
   final _lastFocusedByRow = <Object, FocusNode>{};
   bool _isTv = false;
-  bool _tvNavInFlight = false;
 
-  /// Focused-card info for the fixed TV panel; card reporters write it,
-  /// only the panel rebuilds when it changes.
-  final _tvInfoNotifier = ValueNotifier<TvCardInfo?>(null);
+  /// Vertical room kept clear below the focused row: the 64dp dock,
+  /// its 24dp TV bottom inset, and a margin.
+  static const double _dockClearance = 100;
+  bool _tvNavInFlight = false;
 
   // Captured in build for the key handlers, which run outside it.
   Size _viewportSize = Size.zero;
@@ -282,7 +281,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void dispose() {
     _prefetchTimer?.cancel();
     FocusManager.instance.removeListener(_rememberRowFocus);
-    _tvInfoNotifier.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _menuFocusNode.dispose();
@@ -654,12 +652,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           );
         }
       } else if (rect.top < 0 ||
-          rect.bottom > height - TvFocusInfoPanel.reservedHeight) {
+          rect.bottom > height - _dockClearance) {
         // CardsWrapper also centres its rail; this covers header actions
         // and plain InkWell cards (news), which do not scroll themselves.
-        // The alignment keeps the row's bottom above the fixed info
-        // panel and dock instead of centring it behind them.
-        final available = height - TvFocusInfoPanel.reservedHeight;
+        // The alignment keeps the row's bottom above the dock instead
+        // of centring it behind it.
+        final available = height - _dockClearance;
         final alignment = row.kind == _HomeRowKind.header
             ? 0.3
             : rect.height >= available
@@ -920,45 +918,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: _onHomeKeyEvent,
-          child: TvFocusInfoScope(
-            notifier: _tvInfoNotifier,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: _buildBody(
-                    context,
-                    homeDataAsync,
-                    hasContinueWatching: hasContinueWatching,
-                    showNewsOnHome: showNewsOnHome,
-                    isWidescreen: isWidescreen,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: _buildBody(
+                  context,
+                  homeDataAsync,
+                  hasContinueWatching: hasContinueWatching,
+                  showNewsOnHome: showNewsOnHome,
+                  isWidescreen: isWidescreen,
+                ),
+              ),
+              // The side menu's button, over the artwork in the corner
+              // the menu comes from. Not on TV: the dock already
+              // carries the menu, so the corner button is removed
+              // entirely there (no dead D-pad stop).
+              if (!_isTv)
+                Positioned(
+                  top: MediaQuery.viewPaddingOf(context).top + 8,
+                  left: 12,
+                  child: AppSideMenuButton(
+                    overArtwork: true,
+                    focusNode: _menuFocusNode,
+                    onNavigateDown: _focusFirstHomeRow,
                   ),
                 ),
-                // Fixed TV info panel for the focused rail card,
-                // above the dock. Reporters only write on TV, so the
-                // panel stays empty (and unbuilt) on phones.
-                if (_isTv)
-                  Positioned(
-                    left: 24,
-                    right: 24,
-                    bottom: TvFocusInfoPanel.bottomOffset,
-                    child: TvFocusInfoPanel(notifier: _tvInfoNotifier),
-                  ),
-                // The side menu's button, over the artwork in the corner
-                // the menu comes from. Not on TV: the dock already
-                // carries the menu, so the corner button is removed
-                // entirely there (no dead D-pad stop).
-                if (!_isTv)
-                  Positioned(
-                    top: MediaQuery.viewPaddingOf(context).top + 8,
-                    left: 12,
-                    child: AppSideMenuButton(
-                      overArtwork: true,
-                      focusNode: _menuFocusNode,
-                      onNavigateDown: _focusFirstHomeRow,
-                    ),
-                  ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
@@ -1526,10 +1511,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ),
             SliverPadding(
               padding: EdgeInsets.only(
-                // TV: last row must clear the focus info panel + dock.
-                bottom: context.isTv
-                    ? TvFocusInfoPanel.reservedHeight
-                    : 100,
+                // Last row clears the dock (64dp + 24dp TV inset).
+                bottom: 100,
               ),
             ),
           ],
@@ -1723,10 +1706,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
             SliverPadding(
               padding: EdgeInsets.only(
-                // TV: last row must clear the focus info panel + dock.
-                bottom: context.isTv
-                    ? TvFocusInfoPanel.reservedHeight
-                    : 100,
+                // Last row clears the dock (64dp + 24dp TV inset).
+                bottom: 100,
               ),
             ),
           ],

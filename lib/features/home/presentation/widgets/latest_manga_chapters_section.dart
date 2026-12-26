@@ -8,7 +8,6 @@ import '../../../../core/utils/relative_time.dart';
 import '../../../../shared/widgets/multimedia_card.dart';
 import 'home_poster_rail_layout.dart';
 import 'home_shelf_rail.dart';
-import 'tv_focus_info_panel.dart';
 
 /// Keep the relative month/year captions on older entries and use the same
 /// Arabic grammar as the anime catalogue for recent releases.
@@ -173,24 +172,17 @@ class LatestMangaChaptersSection extends StatelessWidget {
             padding: EdgeInsetsDirectional.only(end: spacing),
             child: Directionality(
               textDirection: cardTextDirection,
-              child: TvCardInfoReporter(
-                title: catalogDisplayTitle(context, entry.manga),
-                meta: _chapterBadge(context, entry.chapter),
-                synopsis: TvCardInfoReporter.plainSynopsis(
-                  entry.manga.description,
-                ),
-                child: LatestMangaChapterCard(
-                  key: ValueKey((
-                    entry.manga.provider,
-                    entry.manga.url,
-                    entry.chapter.id,
-                    entry.chapter.url,
-                  )),
-                  entry: entry,
-                  heroTag:
-                      'latest_manga_${entry.manga.url}_${entry.chapter.id}_$index',
-                  onTap: () => onTap(entry),
-                ),
+              child: LatestMangaChapterCard(
+                key: ValueKey((
+                  entry.manga.provider,
+                  entry.manga.url,
+                  entry.chapter.id,
+                  entry.chapter.url,
+                )),
+                entry: entry,
+                heroTag:
+                    'latest_manga_${entry.manga.url}_${entry.chapter.id}_$index',
+                onTap: () => onTap(entry),
               ),
             ),
           );

@@ -220,12 +220,21 @@ class DetailsDesktopHero extends ConsumerWidget {
         // the first lines of the synopsis, fading out as it goes. A fixed
         // run rather than the synopsis's own height: tied to that, "show
         // more" made the box taller and the picture, filling it, zoomed in.
+        // TV before compact: a 1080p TV is 960x540 logical, so its
+        // shortest side (540) reads as a handset and compact is true
+        // there. With compact first the TV run-on never applied and
+        // the 150dp phone run-on reached past a short synopsis into
+        // the episodes header, eating its title (Black Clover's
+        // one-line synopsis put the header ~116dp below the hero
+        // block; a long synopsis pushed it clear, which is why only
+        // short-synopsis titles showed it). 44dp ends above the
+        // header even with no genres (~68dp).
         final pictureRunOn = isPortraitPhone
             ? 0.0
-            : compact
-            ? 150.0
             : tv
             ? 44.0
+            : compact
+            ? 150.0
             : 200.0;
 
         final artworkMalId = displayItem.artworkLookupMalId;

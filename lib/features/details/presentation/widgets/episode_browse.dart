@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'package:animewitcher/core/domain/entity/multimedia_item.dart';
 import 'package:animewitcher/core/utils/localized_text.dart';
+import 'package:animewitcher/core/utils/responsive_breakpoints.dart';
 
 import 'details_tv_focus.dart';
 import 'episode_ranges.dart';
@@ -142,6 +143,14 @@ class EpisodeBrowseBar extends StatelessWidget {
           label: Text(label),
           selected: filter == value,
           showCheckmark: false,
+          // TV: the padded tap target makes the chip widget ~48dp
+          // tall around a ~36dp visual pill, so the focus ring
+          // spanned the invisible padding and read as a stretched
+          // oval taller than the chip. Shrink-wrap makes the widget
+          // the pill itself; D-pad focus needs no touch target.
+          materialTapTargetSize: context.isTv
+              ? MaterialTapTargetSize.shrinkWrap
+              : null,
           onSelected: (_) => choices.filter.value = value,
           labelStyle: TextStyle(
             fontFamily: theme.textTheme.labelLarge?.fontFamily,

@@ -18,7 +18,6 @@ import '../../../shared/widgets/multimedia_card.dart';
 import 'widgets/home_watching_episodes.dart';
 import 'widgets/tv_card_quick_actions.dart';
 import 'widgets/tv_catalog_grid.dart';
-import 'widgets/tv_focus_info_panel.dart';
 
 enum ViewAllCategory {
   popularMovies,
@@ -417,28 +416,24 @@ class _ViewAllScreenState extends State<ViewAllScreen> {
       item,
       index,
     );
-    return TvCardInfoReporter.fromItem(
-      context: context,
+    return MultimediaCard.fromItem(
+      key: ValueKey(_itemKey(item)),
       item: item,
-      child: MultimediaCard.fromItem(
-        key: ValueKey(_itemKey(item)),
-        item: item,
-        timing: timing,
-        heroTag: uniqueTag,
-        isPortrait: _isPortrait,
-        highlightWatching: watching.contains(item),
-        // TV quick actions on long-press OK; inert on phones.
-        onLongPress: context.isTv
-            ? () => showTvCardQuickActions(context, item)
-            : null,
-        onTap: () {
-          if (widget.onTap != null) {
-            widget.onTap!(item);
-          } else {
-            item.openDetails(context);
-          }
-        },
-      ),
+      timing: timing,
+      heroTag: uniqueTag,
+      isPortrait: _isPortrait,
+      highlightWatching: watching.contains(item),
+      // TV quick actions on long-press OK; inert on phones.
+      onLongPress: context.isTv
+          ? () => showTvCardQuickActions(context, item)
+          : null,
+      onTap: () {
+        if (widget.onTap != null) {
+          widget.onTap!(item);
+        } else {
+          item.openDetails(context);
+        }
+      },
     );
   }
 
@@ -552,7 +547,7 @@ class _ViewAllScreenState extends State<ViewAllScreen> {
               _buildCard(context, items[index], index, timing, watching),
         );
         // TV: large cards, fewer per row, deterministic row-by-row
-        // traversal and the fixed info panel. Loading/empty/error
+        // traversal. Loading/empty/error
         // states keep the shared catalogue body.
         Widget buildTvBody(Set<MultimediaItem> watching) => TvCatalogGrid(
           scrollController: _scrollController,

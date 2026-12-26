@@ -6,7 +6,6 @@ import '../../../../core/utils/responsive_breakpoints.dart';
 import 'home_section_header.dart';
 import 'home_shelf_rail.dart';
 import 'news_card.dart';
-import 'tv_focus_info_panel.dart';
 
 class NewsSection extends StatelessWidget {
   const NewsSection({
@@ -78,11 +77,9 @@ class NewsSection extends StatelessWidget {
                   return Padding(
                     key: ValueKey('news-rail-${item.id}'),
                     padding: const EdgeInsetsDirectional.only(end: 10),
-                    // News cards are plain InkWells, so the reporter
-                    // also provides the TV focus grow.
-                    child: TvCardInfoReporter(
-                      title: item.title,
-                      scaleOnFocus: true,
+                    // News cards are plain InkWells without
+                    // CardsWrapper's grow, so they grow here on TV.
+                    child: _TvFocusGrow(
                       child: NewsCard(
                         item: item,
                         compact: true,
@@ -100,6 +97,43 @@ class NewsSection extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Grows [child] slightly while a descendant holds focus, on TV only.
+/// The wrapper node is never a traversal stop; off TV the child is
+/// returned untouched.
+class _TvFocusGrow extends StatefulWidget {
+  const _TvFocusGrow({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_TvFocusGrow> createState() => _TvFocusGrowState();
+}
+
+class _TvFocusGrowState extends State<_TvFocusGrow> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.isTv) return widget.child;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onFocusChange: (hasFocus) {
+        if (_focused != hasFocus && mounted) {
+          setState(() => _focused = hasFocus);
+        }
+      },
+      child: AnimatedScale(
+        scale: _focused ? 1.04 : 1.0,
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOutCubic,
+        child: widget.child,
       ),
     );
   }

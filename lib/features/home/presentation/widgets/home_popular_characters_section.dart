@@ -9,7 +9,6 @@ import '../../../characters/presentation/characters_screen.dart';
 import 'home_poster_rail_layout.dart';
 import 'home_section_header.dart';
 import 'home_shelf_rail.dart';
-import 'tv_focus_info_panel.dart';
 
 class HomePopularCharactersSection extends StatelessWidget {
   const HomePopularCharactersSection({
@@ -57,19 +56,15 @@ class HomePopularCharactersSection extends StatelessWidget {
                 return Padding(
                   key: ValueKey(item.id),
                   padding: EdgeInsetsDirectional.only(end: spacing),
-                  child: TvCardInfoReporter(
-                    title: item.name,
-                    meta: item.likes > 0 ? '♥ ${item.likes}' : null,
-                    child: CharacterPosterCard(
-                      character: item,
-                      heroEnabled: false,
-                      onTap: () => Navigator.of(context).push(
-                        CardFlight.route<void>(
-                          builder: (_) => CharacterDetailsScreen(
-                            characterId: item.id,
-                            initialName: item.name,
-                            initialImageUrl: item.imageUrl,
-                          ),
+                  child: CharacterPosterCard(
+                    character: item,
+                    heroEnabled: false,
+                    onTap: () => Navigator.of(context).push(
+                      CardFlight.route<void>(
+                        builder: (_) => CharacterDetailsScreen(
+                          characterId: item.id,
+                          initialName: item.name,
+                          initialImageUrl: item.imageUrl,
                         ),
                       ),
                     ),
