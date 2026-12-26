@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart' show PageScrollPosition;
 import 'package:flutter/services.dart';
 
 import '../../core/utils/responsive_breakpoints.dart';

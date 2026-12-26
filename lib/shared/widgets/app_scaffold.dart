@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -390,8 +391,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
       return null;
     }
     if (ModalRoute.isCurrentOf(nodeContext) == false) return null;
-    final ticker = nodeContext.getInheritedWidgetOfExactType<TickerMode>();
-    if (ticker != null && !ticker.enabled) return null;
     return node;
   }
 

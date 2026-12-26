@@ -43,6 +43,7 @@ class GeneralSettings {
     this.autoSelectStreamSource = false,
     this.streamServerPriority = defaultStreamServerPriority,
     this.streamQualityPriority = defaultStreamQualityPriority,
+    this.navBarButtonKeyId,
   });
 
   GeneralSettings copyWith({
