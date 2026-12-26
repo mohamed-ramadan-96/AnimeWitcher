@@ -75,6 +75,7 @@ class EpisodeSelectionDock extends StatelessWidget {
                     child: DetailsTvFocusRing(
                       borderRadius: BorderRadius.circular(999),
                       ringColor: colors.onPrimary,
+                      scaleOnFocus: true,
                       child: FilledButton.icon(
                         style: FilledButton.styleFrom(
                           minimumSize: const Size.fromHeight(42),

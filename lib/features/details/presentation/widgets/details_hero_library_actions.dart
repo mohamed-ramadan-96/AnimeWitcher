@@ -130,6 +130,7 @@ class DetailsHeroLibraryMenu extends StatelessWidget {
     // wraps the button so Add to list shows focus like every other stop.
     return DetailsTvFocusRing(
       borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
+      scaleOnFocus: true,
       child: PopupMenuButton<String>(
       tooltip: appText(context, english: 'Choose list', arabic: 'اختر قائمة'),
       borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),

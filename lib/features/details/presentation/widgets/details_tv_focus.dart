@@ -28,21 +28,34 @@ import '../../../../core/utils/responsive_breakpoints.dart';
 /// Paints the TV focus ring around [child] while a descendant holds focus.
 ///
 /// The wrapper itself is a passive observer (never a traversal stop), so
-/// wrapping a button does not add a second stop on the same rect. The ring
-/// is a foreground decoration: it paints over filled/glass surfaces whose
-/// own focus overlay would be invisible, and it never changes layout.
-/// [ringColor] defaults to the theme primary; filled-primary controls pass
-/// `onPrimary` so the ring reads against their own fill.
+/// wrapping a button does not add a second stop on the same rect, and it
+/// never changes layout.
+///
+/// The ring is a double outline drawn *outside* the child's bounds: a
+/// white outer line and a black inner line. A single themed ring inside
+/// the bounds proved invisible on the hero actions — `onPrimary` (near
+/// black) on the filled yellow Play pill reads as the pill's own edge
+/// against the dark backdrop, and the accent ring on the dark glass
+/// Add-to-list pill is swallowed by the glass fill. White-on-dark and
+/// black-on-yellow cannot both vanish: on the yellow fill the black line
+/// and the white halo read, on dark glass the white halo reads, and on a
+/// light surface the black line reads. [ringColor] is kept for call-site
+/// compatibility but no longer decides visibility.
 class DetailsTvFocusRing extends StatefulWidget {
   const DetailsTvFocusRing({
     super.key,
     required this.borderRadius,
     this.ringColor,
+    this.scaleOnFocus = false,
     required this.child,
   });
 
   final BorderRadius borderRadius;
   final Color? ringColor;
+
+  /// Grow the child slightly while focused (hero actions). A paint-only
+  /// transform: layout and traversal rects do not move.
+  final bool scaleOnFocus;
   final Widget child;
 
   @override
@@ -54,7 +67,16 @@ class _DetailsTvFocusRingState extends State<DetailsTvFocusRing> {
 
   @override
   Widget build(BuildContext context) {
-    final ring = widget.ringColor ?? Theme.of(context).colorScheme.primary;
+    final show = _focused && context.isTv;
+    Widget child = widget.child;
+    if (widget.scaleOnFocus) {
+      child = AnimatedScale(
+        scale: show ? 1.05 : 1.0,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
+        child: child,
+      );
+    }
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -62,18 +84,52 @@ class _DetailsTvFocusRingState extends State<DetailsTvFocusRing> {
       onFocusChange: (focused) {
         if (focused != _focused) setState(() => _focused = focused);
       },
-      child: Container(
-        foregroundDecoration: _focused && context.isTv
-            ? BoxDecoration(
-                borderRadius: widget.borderRadius,
-                color: ring.withValues(alpha: 0.14),
-                border: Border.all(color: ring, width: 3),
-              )
+      child: CustomPaint(
+        foregroundPainter: show
+            ? _DetailsTvFocusRingPainter(borderRadius: widget.borderRadius)
             : null,
-        child: widget.child,
+        child: child,
       ),
     );
   }
+}
+
+/// White outer line + black inner line, both outside the child's bounds so
+/// no fill (yellow primary, dark glass, artwork) can swallow them and no
+/// clip inside the child can cut them off.
+class _DetailsTvFocusRingPainter extends CustomPainter {
+  const _DetailsTvFocusRingPainter({required this.borderRadius});
+
+  final BorderRadius borderRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final corner = borderRadius.topLeft.x;
+    // Inner black line hugging the edge: reads on the yellow fill.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect.inflate(2), Radius.circular(corner + 2)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = const Color(0xFF000000),
+    );
+    // Outer white halo: reads on dark glass and the dark backdrop.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        rect.inflate(5.5),
+        Radius.circular(corner + 5.5),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.5
+        ..color = const Color(0xFFFFFFFF),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _DetailsTvFocusRingPainter oldDelegate) =>
+      oldDelegate.borderRadius != borderRadius;
 }
 
 /// One focusable stop, in page-content coordinates.

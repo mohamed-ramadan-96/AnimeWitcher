@@ -262,6 +262,7 @@ Widget buildDetailsHeroPrimaryPill({
       builder: (context) => DetailsTvFocusRing(
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
         ringColor: Theme.of(context).colorScheme.onPrimary,
+        scaleOnFocus: true,
         child: Material(
           key: materialKey,
           color: onTap != null
@@ -540,6 +541,7 @@ class DetailsHeroPill extends StatelessWidget {
         ? pill
         : DetailsTvFocusRing(
             borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
+            scaleOnFocus: true,
             child: Material(
               color: Colors.transparent,
               borderRadius: BorderRadius.circular(
@@ -587,6 +589,7 @@ class DetailsHeroIconButton extends StatelessWidget {
       message: tooltip,
       child: DetailsTvFocusRing(
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
+        scaleOnFocus: true,
         child: AppleLiquidGlassSurface(
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
         interactive: onPressed != null,
