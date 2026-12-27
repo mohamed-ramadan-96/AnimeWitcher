@@ -34,6 +34,7 @@
   <section id="view-search" class="view hidden">
     <div id="search-box"><span id="search-query"></span><span id="search-caret">|</span><span id="search-placeholder">ابحث عن أنمي…</span></div>
     <div id="search-filters"></div>
+    <div id="search-history" class="hidden"></div>
     <div id="search-main">
       <div id="keyboard"></div>
       <div id="search-results-wrap">
@@ -59,6 +60,8 @@
       <h2 id="episodes-title">الحلقات</h2>
       <div id="episodes-viewport"><div id="episodes"></div></div>
       <div id="details-loading" class="msg hidden">جارٍ تحميل الحلقات…</div>
+      <h2 id="similar-title" class="hidden">قد يعجبك أيضًا</h2>
+      <div id="similar-viewport"><div id="similar-track"></div></div>
     </div>
   </section>
 
@@ -86,6 +89,7 @@
         <span class="pbtn" id="pbtn-speed">السرعة 1x</span>
         <span class="pbtn" id="pbtn-sub">الترجمة</span>
         <span class="pbtn" id="pbtn-auto">تشغيل تلقائي: يعمل</span>
+        <span class="pbtn" id="pbtn-marathon">ماراثون: متوقف</span>
       </div>
       <div id="player-hint">OK: تشغيل/إيقاف &nbsp;•&nbsp; ◀ ▶: تقديم/ترجيع ١٠ ثوانٍ &nbsp;•&nbsp; ▼: أزرار &nbsp;•&nbsp; أخضر: تخطي المقدمة &nbsp;•&nbsp; ▼: سرعة/ترجمة/تشغيل تلقائي &nbsp;•&nbsp; رجوع: خروج</div>
     </div>
@@ -100,6 +104,17 @@
     <div id="backup-code" class="hidden"></div>
   </section>
   <div id="toast" class="hidden"></div>
+  <div id="screensaver" class="hidden">
+    <img id="saver-img-a" alt=""><img id="saver-img-b" alt="">
+    <div id="saver-shade"></div><div id="saver-title"></div><div id="saver-clock"></div>
+  </div>
+  <div id="marathon-overlay" class="hidden">
+    <div id="marathon-box">
+      <div id="marathon-title">استراحة؟</div>
+      <div id="marathon-sub">شاهدت ٣ حلقات متتالية</div>
+      <div id="marathon-btns"><span class="mbtn" id="mbtn-continue">أكمل</span><span class="mbtn" id="mbtn-stop">توقف</span></div>
+    </div>
+  </div>
   <div id="pin-overlay" class="hidden">
     <div id="pin-box"><div id="pin-title">أدخل الرقم السري</div>
     <div id="pin-dots"></div><div id="pin-pad"></div></div>

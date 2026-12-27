@@ -73,6 +73,31 @@ function setting(key, fallback) {
   return v === null ? fallback : v;
 }
 function setSetting(key, value) { storeSet('aw_set_' + key, value); }
+/* Color themes: accent variable swap, persisted. */
+var THEMES = [
+  { id: 'yellow', label: 'أصفر', accent: '#ffd400', ink: '#111' },
+  { id: 'red', label: 'أحمر', accent: '#e50914', ink: '#fff' },
+  { id: 'blue', label: 'أزرق', accent: '#2f7bff', ink: '#fff' },
+  { id: 'purple', label: 'بنفسجي', accent: '#9b5cff', ink: '#fff' }
+];
+function applyTheme() {
+  var id = setting('theme', 'yellow');
+  var t = THEMES.filter(function (x) { return x.id === id; })[0] || THEMES[0];
+  try {
+    document.documentElement.style.setProperty('--accent', t.accent);
+    document.documentElement.style.setProperty('--accent-ink', t.ink);
+  } catch (e) {}
+  return t;
+}
+function dataSaver() { return !!setting('datasaver', false); }
+/* MAL CDN serves resized posters at /r/<w>x<h>/ (verified live:
+   100x140 = 5.6KB vs 56KB medium). Other hosts pass through. */
+function smallPoster(url) {
+  if (!url) return url;
+  var m = url.match(/^(https:\/\/cdn\.myanimelist\.net)\/images\/(.+)$/);
+  if (m) return m[1] + '/r/100x140/images/' + m[2].replace(/l(\.(?:jpg|webp|png))$/, '$1');
+  return url;
+}
 /* Kids lock: simple hash only (not real security, just a child barrier). */
 function pinHash(pin) {
   var h = 5381, str = 'aw-kids:' + pin;
@@ -135,9 +160,25 @@ function serverFamily(name) {
 function savePref(server) {
   storeSet('aw_pref', { quality: server.quality || '', family: serverFamily(server.name) });
 }
+function qualityNum(q) {
+  var m = String(q || '').match(/(\d{3,4})/);
+  return m ? parseInt(m[1], 10) : 9999;
+}
 function prefIndex(list) {
   var pref = storeGet('aw_pref', null);
-  if (!pref || !list.length) return 0;
+  if (!list.length) return 0;
+  if (dataSaver()) {
+    /* Lowest quality wins; preferred family breaks ties. */
+    var best = 0;
+    for (var j = 1; j < list.length; j++) {
+      var qj = qualityNum(list[j].quality), qb = qualityNum(list[best].quality);
+      if (qj < qb || (qj === qb && pref &&
+          serverFamily(list[j].name) === pref.family &&
+          serverFamily(list[best].name) !== pref.family)) best = j;
+    }
+    return best;
+  }
+  if (!pref) return 0;
   var i;
   for (i = 0; i < list.length; i++)
     if (serverFamily(list[i].name) === pref.family && list[i].quality === pref.quality) return i;
@@ -191,11 +232,16 @@ function getDoc(path) { return fetchJson(FS + '/' + path).then(docHit); }
 function posterOf(hit) {
   if (!hit) return '';
   var p = hit.poster || {};
-  return hit.poster_uri || p.medium || p.large || hit.cover_uri || '';
+  var url = hit.poster_uri || p.medium || p.large || hit.cover_uri || '';
+  return dataSaver() ? smallPoster(url) : url;
 }
 function backdropOf(hit) {
   if (!hit) return '';
   var p = hit.poster || {};
+  if (dataSaver()) {
+    /* Skip heavy cover art; small poster stretched by CSS instead. */
+    return smallPoster(p.medium || hit.poster_uri || p.large || '');
+  }
   return hit.cover_uri || p.large || hit.poster_uri || p.medium || '';
 }
 function titleOf(hit) { return hit.name || hit.english_title || hit._id || ''; }
@@ -258,6 +304,7 @@ function show(name) {
     $('view-' + v).classList.toggle('hidden', v !== name);
   });
   $('topbar').style.display = name === 'player' ? 'none' : '';
+  resetIdle();
 }
 
 /* Posters: eager for first screenful, lazy after; fade in once loaded,
@@ -341,7 +388,7 @@ var heroTimer = null, heroFront = 'a', heroUrl = '';
 function catalogQuery(offset, limit) {
   return runQuery({
     from: [{ collectionId: 'anime_list' }],
-    select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details']
+    select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details', 'tags']
       .map(function (f) { return { fieldPath: f }; }) },
     orderBy: [{ field: { fieldPath: 'details.mal_rank' }, direction: 'ASCENDING' }],
     offset: offset, limit: limit
@@ -350,7 +397,7 @@ function catalogQuery(offset, limit) {
 function moviesQuery(limit) {
   return runQuery({
     from: [{ collectionId: 'anime_list' }],
-    select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details']
+    select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details', 'tags']
       .map(function (f) { return { fieldPath: f }; }) },
     where: { fieldFilter: { field: { fieldPath: 'type' }, op: 'EQUAL',
              value: { stringValue: 'فيلم' } } },
@@ -378,21 +425,42 @@ function latestEpisodesQuery(limit) {
     });
 }
 function genreQuery(tag, limit) {
-  /* No composite index for tags+mal_rank; fetch a page and sort locally. */
+  /* Algolia series index is rank-ordered and filters by tag (verified
+     live); Firestore rules reject the old limit:100 query with 403,
+     which silently emptied genre rows. */
+  return algoliaQuery('series',
+    'query=&hitsPerPage=' + limit + '&page=0&attributesToHighlight=[]' +
+    '&filters=' + encodeURIComponent('tags:"' + tag + '"') +
+    '&attributesToRetrieve=' + encodeURIComponent(
+      '["name","english_title","poster_uri","cover_uri","poster","type","details","tags"]'))
+    .then(function (hits) {
+      return hits.map(function (h) {
+        h._id = h.objectID || h._id || '';
+        return h;
+      }).filter(function (i) { return i._id && !itemLocked(i); });
+    });
+}
+var WEEKDAYS_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+function airingTodayQuery() {
+  /* Catalog carries show_time = Arabic weekday for ongoing anime
+     (verified live in Firestore + Algolia). Rules reject limit>24
+     and composite show_time+state, so filter/sort locally. */
+  var day = WEEKDAYS_AR[new Date().getDay()];
   return runQuery({
     from: [{ collectionId: 'anime_list' }],
-    select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details']
+    select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details', 'tags', 'show_time']
       .map(function (f) { return { fieldPath: f }; }) },
-    where: { fieldFilter: { field: { fieldPath: 'tags' }, op: 'ARRAY_CONTAINS',
-             value: { stringValue: tag } } },
-    limit: 100
+    where: { fieldFilter: { field: { fieldPath: 'show_time' }, op: 'EQUAL',
+             value: { stringValue: day } } },
+    limit: 24
   }).then(function (items) {
-    items.sort(function (a, b) {
-      var ra = (a.details && a.details.mal_rank) || 99999;
-      var rb = (b.details && b.details.mal_rank) || 99999;
-      return ra - rb;
-    });
-    return items.slice(0, limit);
+    return items.filter(function (i) {
+      var st = i.details && i.details.state;
+      return (!st || st === 'مستمر') && !itemLocked(i);
+    }).sort(function (a, b) {
+      return ((a.details && a.details.mal_rank) || 99999) -
+             ((b.details && b.details.mal_rank) || 99999);
+    }).map(function (i) { i._epName = 'يعرض اليوم • ' + day; return i; });
   });
 }
 function cwRowItems() {
@@ -416,12 +484,14 @@ function loadHome() {
   Promise.all([orEmpty(latestEpisodesQuery(24)), catalogQuery(0, 24),
                orEmpty(moviesQuery(24)), catalogQuery(24, 24),
                orEmpty(genreQuery('اكشن', 24)), orEmpty(genreQuery('كوميدي', 24)),
-               orEmpty(genreQuery('دراما', 24)), orEmpty(genreQuery('مغامرات', 24))])
+               orEmpty(genreQuery('دراما', 24)), orEmpty(genreQuery('مغامرات', 24)),
+               orEmpty(airingTodayQuery())])
     .then(function (res) {
       homeRows = [
         { title: 'استكمل المشاهدة', items: cwRowItems(), kind: 'cw' },
         { title: 'المفضلة', items: getFavs(), kind: 'fav' },
         { title: 'المشاهدة لاحقًا', items: getLater(), kind: 'later' },
+        { title: 'بينزل النهاردة', items: res[8], viewAll: true },
         { title: 'آخر الحلقات', items: res[0], viewAll: true },
         { title: 'الأعلى تقييمًا', items: res[1], viewAll: true },
         { title: 'أفلام', items: res[2], viewAll: true },
@@ -662,6 +732,48 @@ function passesFilters(h) {
   return true;
 }
 var SEARCH_COLS = 5;
+function getSearchHistory() { return storeGet('aw_search_hist', []); }
+function saveSearchHistory(q) {
+  q = String(q || '').trim();
+  if (q.length < 2) return;
+  var list = getSearchHistory().filter(function (x) { return x !== q; });
+  list.unshift(q);
+  storeSet('aw_search_hist', list.slice(0, 10));
+}
+function buildSearchHistory() {
+  var wrap = $('search-history');
+  var list = getSearchHistory();
+  var showHist = !search.query.trim() && list.length;
+  wrap.classList.toggle('hidden', !showHist);
+  wrap.innerHTML = '';
+  search.histEls = [];
+  if (!showHist) return;
+  var label = document.createElement('div');
+  label.className = 'hist-label';
+  label.textContent = 'عمليات بحث سابقة:';
+  wrap.appendChild(label);
+  search.histItems = list.concat(['مسح الكل']);
+  search.histFocus = Math.max(0, Math.min(search.histItems.length - 1, search.histFocus || 0));
+  search.histEls = search.histItems.map(function (q) {
+    var el = document.createElement('div');
+    el.className = 'hist-chip';
+    el.textContent = q;
+    wrap.appendChild(el);
+    return el;
+  });
+}
+function historyVisible() {
+  return !$('search-history').classList.contains('hidden');
+}
+function deleteHistoryAt(i) {
+  var list = getSearchHistory();
+  if (i >= list.length) return;
+  list.splice(i, 1);
+  storeSet('aw_search_hist', list);
+  buildSearchHistory();
+  if (!historyVisible() && search.zone === 'history') search.zone = 'kb';
+  applySearchFocus();
+}
 
 function kbRows() {
   var letters = (search.lang === 'ar' ? KB_AR : KB_EN).map(function (r) {
@@ -677,6 +789,7 @@ function openSearch() {
   search.zone = 'kb'; search.kbRow = 0; search.kbCol = 0;
   buildKeyboard();
   buildFilters();
+  buildSearchHistory();
   applySearchFocus();
 }
 function buildKeyboard() {
@@ -717,6 +830,13 @@ function applySearchFocus() {
   if (search.filterEls) search.filterEls.forEach(function (el, i) {
     el.classList.toggle('focused', search.zone === 'filters' && i === search.filterFocus);
   });
+  if (search.histEls) {
+    search.histEls.forEach(function (el, i) {
+      el.classList.toggle('focused', search.zone === 'history' && i === search.histFocus);
+    });
+    var histShift = Math.max(0, (search.histFocus || 0) - 3) * 260;
+    $('search-history').style.transform = 'translate3d(' + histShift + 'px,0,0)';
+  }
   $('search-query').textContent = search.query;
   $('search-placeholder').style.display = search.query ? 'none' : '';
 }
@@ -770,17 +890,20 @@ function pressKey(k) {
     buildKeyboard();
   } else if (k === 'بحث') { runSearch(true); return; }
   else search.query += k;
+  buildSearchHistory();
   applySearchFocus();
   clearTimeout(search.timer);
   search.timer = setTimeout(function () { runSearch(false); }, 450);
 }
 function runSearch(jumpToResults) {
   var q = search.query.trim();
+  if (jumpToResults && q) saveSearchHistory(q);
   var seq = ++search.seq;
   if (!q) {
     search.items = []; search.cardEls = [];
     $('search-grid').innerHTML = '';
     $('search-msg').textContent = 'اكتب اسم الأنمي';
+    buildSearchHistory();
     applySearchFocus();
     return;
   }
@@ -816,11 +939,19 @@ function runSearch(jumpToResults) {
 }
 function moveSearch(dx, dy) {
   if (search.zone === 'filters') {
-    if (dy > 0) search.zone = 'kb';
+    if (dy > 0) search.zone = historyVisible() ? 'history' : 'kb';
     else if (dx) search.filterFocus = Math.max(0,
       Math.min(FILTER_DEFS.length - 1, search.filterFocus + dx));
+  } else if (search.zone === 'history') {
+    if (dy < 0) search.zone = 'filters';
+    else if (dy > 0) search.zone = 'kb';
+    else if (dx) search.histFocus = Math.max(0,
+      Math.min((search.histItems || []).length - 1, (search.histFocus || 0) + dx));
   } else if (search.zone === 'kb') {
-    if (dy < 0 && search.kbRow === 0) { search.zone = 'filters'; applySearchFocus(); return; }
+    if (dy < 0 && search.kbRow === 0) {
+      search.zone = historyVisible() ? 'history' : 'filters';
+      applySearchFocus(); return;
+    }
     var rows = kbRows();
     if (dx > 0 && search.kbCol >= rows[search.kbRow].length - 1 && search.items.length) {
       search.zone = 'results';  /* visual left edge -> results grid */
@@ -842,7 +973,8 @@ function moveSearch(dx, dy) {
 
 /* ---------- details + episodes ---------- */
 var currentAnime = null, episodes = [], epFocus = 0, epEls = [];
-var detailsZone = 'eps';  /* eps | actions */
+var detailsZone = 'eps';  /* eps | actions | similar */
+var similar = { items: [], focus: 0, els: [], forId: '' };
 var detailsAction = 0;  /* 0 fav, 1 later */
 var pendingResumeAt = 0;
 var pendingEpisodeId = '';
@@ -862,6 +994,10 @@ function refreshFavBtn() {
 }
 function openDetails(item) {
   detailsZone = 'eps';
+  similar = { items: [], focus: 0, els: [], forId: '' };
+  $('similar-track').innerHTML = '';
+  $('similar-title').classList.add('hidden');
+  $('details-inner').classList.remove('sim');
   pendingResumeAt = item._resumeAt || 0;
   pendingEpisodeId = item._epId || '';
   currentAnime = item;
@@ -888,9 +1024,11 @@ function openDetails(item) {
         String(doc.story || doc.description || '').replace(/<[^>]+>/g, '');
       if (posterOf(doc)) $('details-poster').src = posterOf(doc);
       if (backdropOf(doc)) $('details-backdrop').src = backdropOf(doc);
+      loadSimilar(doc);
     })
     .catch(function () { /* header from card data is enough */ });
   loadEpisodes(item._id);
+  if (item.tags && item.tags.length) loadSimilar(item);
 }
 function episodeRecord(doc, i) {
   var num = doc.episode_number || doc.episodeNumber || doc.episode || doc.number;
@@ -983,7 +1121,72 @@ function applyEpisodeFocus() {
   $('episodes').style.transform =
     'translate3d(0,' + (-Math.max(0, row - 1) * EP_ROW_H) + 'px,0)';
 }
+function loadSimilar(item) {
+  var tags = (item.tags || []).slice(0, 3);
+  if (!tags.length || similar.forId === String(item._id)) return;
+  similar.forId = String(item._id);
+  runQuery({
+    from: [{ collectionId: 'anime_list' }],
+    select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details', 'tags']
+      .map(function (f) { return { fieldPath: f }; }) },
+    where: { fieldFilter: { field: { fieldPath: 'tags' }, op: 'ARRAY_CONTAINS_ANY',
+             value: { arrayValue: { values: tags.map(function (t) {
+               return { stringValue: t }; }) } } } },
+    limit: 24
+  }).then(function (items) {
+    if (view !== 'details' || !currentAnime ||
+        String(currentAnime._id) !== String(item._id)) return;
+    similar.items = items.filter(function (i) {
+      return String(i._id) !== String(item._id) && !itemLocked(i);
+    }).map(function (i) {
+      i._shared = (i.tags || []).filter(function (t) {
+        return tags.indexOf(t) !== -1; }).length;
+      return i;
+    }).sort(function (a, b) {
+      if (b._shared !== a._shared) return b._shared - a._shared;
+      return ((a.details && a.details.mal_rank) || 99999) -
+             ((b.details && b.details.mal_rank) || 99999);
+    }).slice(0, 12);
+    similar.focus = 0;
+    var track = $('similar-track');
+    track.innerHTML = '';
+    similar.els = similar.items.map(function (it, i) {
+      var card = document.createElement('div');
+      card.className = 'sim-card';
+      var box = document.createElement('div');
+      box.className = 'poster';
+      box.appendChild(posterImg(posterOf(it), i < 8));
+      var ring = document.createElement('div');
+      ring.className = 'ring';
+      box.appendChild(ring);
+      card.appendChild(box);
+      var t = document.createElement('div');
+      t.className = 't';
+      t.textContent = titleOf(it);
+      card.appendChild(t);
+      track.appendChild(card);
+      return card;
+    });
+    $('similar-title').classList.toggle('hidden', !similar.items.length);
+    applySimilarFocus();
+  }).catch(function () { /* similar row is optional */ });
+}
+function applySimilarFocus() {
+  similar.els.forEach(function (el, i) {
+    el.classList.toggle('focused', detailsZone === 'similar' && i === similar.focus);
+  });
+  var shift = Math.max(0, similar.focus - 4) * 168;
+  $('similar-track').style.transform = 'translate3d(' + shift + 'px,0,0)';
+  $('details-inner').classList.toggle('sim', detailsZone === 'similar');
+}
 function moveEpisodes(dx, dy) {
+  if (detailsZone === 'similar') {
+    if (dy < 0) { detailsZone = 'eps'; applyEpisodeFocus(); applySimilarFocus(); return; }
+    if (dx) similar.focus = Math.max(0,
+      Math.min(similar.items.length - 1, similar.focus + dx));
+    applySimilarFocus();
+    return;
+  }
   if (detailsZone === 'actions') {
     if (dy > 0) detailsZone = 'eps';
     else if (dx) detailsAction = Math.max(0, Math.min(1, detailsAction + dx));
@@ -991,6 +1194,9 @@ function moveEpisodes(dx, dy) {
     return;
   }
   if (dy < 0 && epFocus < EP_COLS) { detailsZone = 'actions'; applyEpisodeFocus(); return; }
+  if (dy > 0 && epFocus + EP_COLS >= episodes.length && similar.items.length) {
+    detailsZone = 'similar'; applyEpisodeFocus(); applySimilarFocus(); return;
+  }
   if (!episodes.length) return;
   epFocus = Math.max(0, Math.min(episodes.length - 1, epFocus + dx + dy * EP_COLS));
   applyEpisodeFocus();
@@ -1239,7 +1445,7 @@ function resolveGoFile(link) {
 var player = { duration: 0, position: 0, playing: false, uiTimer: null,
                ep: null, resumeAt: 0, lastSave: 0, goFileCookie: '',
                controlsFocus: -1, feedbackTimer: null, lastPos: 0,
-               autoCancelledFor: '', autoShown: -1 };
+               autoCancelledFor: '', autoShown: -1, marathonCount: 0, marathonPrompt: false, marathonFocus: 0 };
 function avplay() { return (window.webapis && webapis.avplay) || null; }
 function fmtTime(ms) {
   var s = Math.floor(ms / 1000);
@@ -1336,8 +1542,12 @@ function playServer(server, ep) {
         if (player.ep && currentAnime) markWatched(currentAnime._id, player.ep.id, true);
         saveProgress();
         hideAutoplay();
-        if (setting('autoplay', true) && hasNextEpisode() &&
-            player.autoCancelledFor !== String(player.ep && player.ep.id)) {
+        var cancelled = player.autoCancelledFor === String(player.ep && player.ep.id);
+        if (setting('marathon', false) && hasNextEpisode() && !cancelled) {
+          player.marathonCount++;
+          if (player.marathonCount % 3 === 0) { showMarathonPrompt(); return; }
+          gotoEpisode(1);
+        } else if (setting('autoplay', true) && hasNextEpisode() && !cancelled) {
           gotoEpisode(1);
         } else { stopPlayer(); show('details'); buildEpisodes(); }
       },
@@ -1369,7 +1579,8 @@ function hideAutoplay() {
   player.autoShown = -1;
 }
 function updateAutoplayCountdown(ms) {
-  if (!setting('autoplay', true) || !hasNextEpisode() || !player.duration) {
+  if ((!setting('autoplay', true) && !setting('marathon', false)) ||
+      !hasNextEpisode() || !player.duration) {
     hideAutoplay(); return;
   }
   if (player.autoCancelledFor === String(player.ep && player.ep.id)) {
@@ -1380,11 +1591,26 @@ function updateAutoplayCountdown(ms) {
   if (remain !== player.autoShown) {
     player.autoShown = remain;
     var el = $('autoplay-countdown');
-    el.textContent = 'الحلقة التالية خلال ' + remain + '… (أي زر للإلغاء)';
+    el.textContent = (setting('marathon', false) ? 'ماراثون: الحلقة التالية خلال ' : 'الحلقة التالية خلال ') + remain + '… (أي زر للإلغاء)';
     el.classList.remove('hidden');
     playerUiShow();
   }
   if (remain <= 0) { hideAutoplay(); gotoEpisode(1); }
+}
+function showMarathonPrompt() {
+  player.marathonPrompt = true;
+  player.marathonFocus = 0;
+  $('marathon-sub').textContent = 'شاهدت ' + player.marathonCount + ' حلقات متتالية';
+  $('marathon-overlay').classList.remove('hidden');
+  applyMarathonFocus();
+}
+function hideMarathonPrompt() {
+  player.marathonPrompt = false;
+  $('marathon-overlay').classList.add('hidden');
+}
+function applyMarathonFocus() {
+  $('mbtn-continue').classList.toggle('focused', player.marathonFocus === 0);
+  $('mbtn-stop').classList.toggle('focused', player.marathonFocus === 1);
 }
 var SPEEDS = [1, 1.25, 1.5, 2];
 function applySpeed(silent) {
@@ -1455,6 +1681,8 @@ function refreshPlayerBtns() {
   $('pbtn-sub').textContent = 'الترجمة: ' + SUB_SIZES[sub.size];
   $('pbtn-auto').textContent = 'تشغيل تلقائي: ' +
     (setting('autoplay', true) ? 'يعمل' : 'متوقف');
+  $('pbtn-marathon').textContent = 'ماراثون: ' +
+    (setting('marathon', false) ? 'يعمل (' + player.marathonCount + ')' : 'متوقف');
 }
 function stopPlayer() {
   saveProgress();
@@ -1502,7 +1730,7 @@ function gotoEpisode(delta) {
   pendingResumeAt = 0;
   openServers(episodes[idx], true);  /* auto-pick preferred quality/server */
 }
-var PLAYER_BTNS = ['pbtn-prev', 'pbtn-skip', 'pbtn-next', 'pbtn-speed', 'pbtn-sub', 'pbtn-auto'];
+var PLAYER_BTNS = ['pbtn-prev', 'pbtn-skip', 'pbtn-next', 'pbtn-speed', 'pbtn-sub', 'pbtn-auto', 'pbtn-marathon'];
 function applyPlayerControls() {
   PLAYER_BTNS.forEach(function (id, i) {
     $(id).classList.toggle('focused', i === player.controlsFocus);
@@ -1519,6 +1747,13 @@ function activatePlayerBtn() {
     refreshPlayerBtns();
     playerFeedback('التشغيل التلقائي للحلقة التالية: ' +
       (setting('autoplay', true) ? 'يعمل' : 'متوقف'));
+  }
+  else if (player.controlsFocus === 6) {
+    setSetting('marathon', !setting('marathon', false));
+    if (!setting('marathon', false)) player.marathonCount = 0;
+    refreshPlayerBtns();
+    playerFeedback('وضع الماراثون: ' +
+      (setting('marathon', false) ? 'يعمل — استراحة كل ٣ حلقات' : 'متوقف'));
   }
 }
 
@@ -1564,6 +1799,28 @@ function buildStatsItems() {
       act: function () { setSetting('sound', !setting('sound', true)); } },
     { label: 'التشغيل التلقائي للحلقة التالية: ' + (setting('autoplay', true) ? 'يعمل' : 'متوقف'),
       act: function () { setSetting('autoplay', !setting('autoplay', true)); } },
+    { label: 'وضع الماراثون (استراحة كل ٣ حلقات): ' + (setting('marathon', false) ? 'يعمل' : 'متوقف'),
+      act: function () { setSetting('marathon', !setting('marathon', false)); } },
+    { label: 'لون الواجهة: ' + applyTheme().label,
+      act: function () {
+        var cur = setting('theme', 'yellow');
+        var idx = THEMES.map(function (t) { return t.id; }).indexOf(cur);
+        setSetting('theme', THEMES[(idx + 1) % THEMES.length].id);
+        applyTheme();
+      } },
+    { label: 'شاشة التوقف: ' + (setting('saver', 5) ? 'بعد ' + setting('saver', 5) + ' دقائق' : 'متوقفة'),
+      act: function () {
+        var opts = [0, 2, 5, 10];
+        var idx = opts.indexOf(setting('saver', 5));
+        setSetting('saver', opts[(idx + 1) % opts.length]);
+        resetIdle();
+      } },
+    { label: 'توفير البيانات (أقل جودة وبوسترات أصغر): ' + (dataSaver() ? 'يعمل' : 'متوقف'),
+      act: function () { setSetting('datasaver', !dataSaver()); } },
+    { label: 'اختصارات الأزرار الملونة: أحمر مفضلة • أصفر بحث • أزرق إعدادات • أخضر فاجئني',
+      act: function () { showToast('أحمر: المفضلة — أصفر: البحث — أزرق: الإعدادات — أخضر: فاجئني (وفي المشغل: تخطي المقدمة)'); } },
+    { label: 'مسح سجل البحث (' + getSearchHistory().length + ')',
+      act: function () { storeSet('aw_search_hist', []); } },
     { label: kids.pin ? 'تغيير الرقم السري لوضع الأطفال' : 'تفعيل وضع الأطفال (تعيين رقم سري)',
       act: function () { openPin('set', function (pin) {
         var k = getKids(); k.pin = pinHash(pin); storeSet('aw_kids', k);
@@ -1733,15 +1990,85 @@ function pressImport() {
   applyImportFocus();
 }
 
+/* ---------- screensaver ---------- */
+var idleTimer = null, saverTimer = null, saverOn = false, saverIdx = 0, saverFront = 'a';
+function resetIdle() {
+  clearTimeout(idleTimer);
+  var mins = setting('saver', 5);
+  if (!mins || saverOn) return;
+  if (view !== 'home' && view !== 'details') return;
+  idleTimer = setTimeout(startScreensaver, mins * 60000);
+}
+function saverItems() {
+  var favs = getFavs();
+  if (favs.length) return favs;
+  var row = homeRows.filter(function (r) { return r.title === 'الأعلى تقييمًا'; })[0];
+  return row ? row.items.filter(function (i) { return !i._viewAll; }) : [];
+}
+function startScreensaver() {
+  if (view !== 'home' && view !== 'details') return;
+  var items = saverItems();
+  if (!items.length) return;
+  saverOn = true;
+  saverIdx = Math.floor(Math.random() * items.length);
+  $('screensaver').classList.remove('hidden');
+  showSaverSlide(items);
+  saverTimer = setInterval(function () {
+    saverIdx = (saverIdx + 1) % items.length;
+    showSaverSlide(items);
+  }, 8000);
+}
+function showSaverSlide(items) {
+  var item = items[saverIdx % items.length];
+  var url = backdropOf(item) || posterOf(item);
+  var d = new Date();
+  $('saver-clock').textContent =
+    (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' +
+    (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+  if (!url) { $('saver-title').textContent = titleOf(item); return; }
+  var pre = new Image();
+  pre.onload = function () {
+    if (!saverOn) return;
+    var back = saverFront === 'a' ? 'b' : 'a';
+    var backEl = $('saver-img-' + back), frontEl = $('saver-img-' + saverFront);
+    backEl.src = url;
+    backEl.classList.add('on');
+    frontEl.classList.remove('on');
+    saverFront = back;
+    $('saver-title').textContent = titleOf(item);
+  };
+  pre.src = url;
+}
+function stopScreensaver() {
+  saverOn = false;
+  clearInterval(saverTimer);
+  $('screensaver').classList.add('hidden');
+  resetIdle();
+}
+function goHomeFavorites() {
+  searchReturn = false;
+  show('home');
+  refreshHomeLocal();
+  for (var i = 0; i < homeRows.length; i++) {
+    if (homeRows[i].kind === 'fav') {
+      focus = { row: i, zone: 'rows' };
+      applyHomeFocus(true);
+      return;
+    }
+  }
+  showToast('لا توجد عناصر في المفضلة بعد');
+}
+
 /* ---------- remote keys ---------- */
 var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13,
             BACK: 10009, PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252,
             FF: 417, RW: 412, STOP: 413, GREEN: 404, RED: 403,
-            CHUP: 427, CHDOWN: 428 };
+            YELLOW: 405, BLUE: 406, CHUP: 427, CHDOWN: 428 };
 function registerKeys() {
   try {
     ['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaFastForward',
      'MediaRewind', 'MediaStop', 'ColorF0Red', 'ColorF1Green',
+     'ColorF2Yellow', 'ColorF3Blue',
      'ChannelUp', 'ChannelDown'].forEach(function (k) {
       tizen.tvinputdevice.registerKey(k);
     });
@@ -1749,7 +2076,26 @@ function registerKeys() {
 }
 document.addEventListener('keydown', function (e) {
   var k = e.keyCode;
+  if (saverOn) { stopScreensaver(); e.preventDefault(); return; }
+  resetIdle();
   if ([KEY.LEFT, KEY.RIGHT, KEY.UP, KEY.DOWN, KEY.ENTER].indexOf(k) !== -1) navClick();
+  if (player.marathonPrompt) {
+    if (k === KEY.LEFT || k === KEY.RIGHT)
+      player.marathonFocus = player.marathonFocus === 0 ? 1 : 0;
+    else if (k === KEY.ENTER) {
+      var cont = player.marathonFocus === 0;
+      hideMarathonPrompt();
+      if (cont) gotoEpisode(1);
+      else { player.marathonCount = 0; stopPlayer(); show('details'); buildEpisodes(); }
+    } else if (k === KEY.BACK) {
+      hideMarathonPrompt();
+      player.marathonCount = 0;
+      stopPlayer(); show('details'); buildEpisodes();
+    }
+    applyMarathonFocus();
+    e.preventDefault();
+    return;
+  }
   if (pinVisible()) {
     if (k === KEY.BACK) closePin();
     else if (k === KEY.LEFT) pinState.focus = Math.max(0, pinState.focus - 1);
@@ -1777,6 +2123,37 @@ document.addEventListener('keydown', function (e) {
     e.preventDefault();
     return;
   }
+  /* Colored-button shortcuts. Context actions win where they exist:
+     Red deletes CW / toggles watched / deletes search history;
+     Green skips intro in player. Everywhere else they navigate. */
+  var redContext =
+    (view === 'home' && homeRows[focus.row] && homeRows[focus.row].kind === 'cw') ||
+    (view === 'details' && detailsZone === 'eps') ||
+    (view === 'search' && search.zone === 'history');
+  if (k === KEY.YELLOW && view !== 'search') {
+    if (view === 'player') { player.marathonCount = 0; stopPlayer(); }
+    searchReturn = false;
+    openSearch();
+    e.preventDefault();
+    return;
+  }
+  if (k === KEY.BLUE && view !== 'stats') {
+    if (view === 'player') { player.marathonCount = 0; stopPlayer(); }
+    openStats();
+    e.preventDefault();
+    return;
+  }
+  if (k === KEY.GREEN && view !== 'player') {
+    searchReturn = false;
+    openRandom();
+    e.preventDefault();
+    return;
+  }
+  if (k === KEY.RED && !redContext && view !== 'player') {
+    goHomeFavorites();
+    e.preventDefault();
+    return;
+  }
   if (view === 'player') {
     if (player.autoShown >= 0) {
       /* Any key during countdown cancels autoplay, then acts normally
@@ -1786,7 +2163,7 @@ document.addEventListener('keydown', function (e) {
       playerFeedback('أُلغي التشغيل التلقائي');
       if (k !== KEY.BACK) { e.preventDefault(); return; }
     }
-    if (k === KEY.BACK || k === KEY.STOP) { stopPlayer(); show('details'); }
+    if (k === KEY.BACK || k === KEY.STOP) { player.marathonCount = 0; stopPlayer(); show('details'); }
     else if (k === KEY.GREEN) skipIntro();
     else if (k === KEY.CHUP) gotoEpisode(1);
     else if (k === KEY.CHDOWN) gotoEpisode(-1);
@@ -1863,10 +2240,29 @@ document.addEventListener('keydown', function (e) {
     else if (k === KEY.RIGHT) moveSearch(-1, 0);
     else if (k === KEY.DOWN) moveSearch(0, 1);
     else if (k === KEY.UP) moveSearch(0, -1);
+    else if (k === KEY.RED && search.zone === 'history') {
+      deleteHistoryAt(search.histFocus || 0);
+    }
     else if (k === KEY.ENTER) {
       if (search.zone === 'filters') cycleFilter();
+      else if (search.zone === 'history') {
+        var hist = getSearchHistory();
+        if ((search.histFocus || 0) >= hist.length) {
+          storeSet('aw_search_hist', []);
+          buildSearchHistory();
+          search.zone = 'kb';
+          applySearchFocus();
+        } else {
+          search.query = hist[search.histFocus || 0];
+          buildSearchHistory();
+          search.zone = 'kb';
+          applySearchFocus();
+          runSearch(true);
+        }
+      }
       else if (search.zone === 'kb') pressKey(kbRows()[search.kbRow][search.kbCol]);
       else if (search.items.length) {
+        saveSearchHistory(search.query);
         searchReturn = true;
         openDetails(search.items[search.focus]);
       }
@@ -1894,6 +2290,10 @@ document.addEventListener('keydown', function (e) {
       if (detailsAction === 0) toggleFav(currentAnime);
       else toggleLater(currentAnime);
       refreshFavBtn();
+    }
+    else if (k === KEY.ENTER && detailsZone === 'similar' && similar.items.length) {
+      searchReturn = false;
+      openDetails(similar.items[similar.focus]);
     }
     else if (k === KEY.ENTER && episodes.length) openServers(episodes[epFocus]);
   } else if (view === 'stats') {
@@ -1966,5 +2366,6 @@ document.addEventListener('keyup', function (e) {
   }
 });
 
+applyTheme();
 registerKeys();
 loadHome();
