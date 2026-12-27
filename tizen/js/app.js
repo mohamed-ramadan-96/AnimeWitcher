@@ -1204,9 +1204,24 @@ function moveEpisodes(dx, dy) {
 
 /* ---------- servers ---------- */
 var servers = [], serverFocus = 0, serverEls = [];
+function parseSizeBytes(v) {
+  if (v == null || v === '') return 0;
+  if (typeof v === 'number') return v > 0 ? v : 0;
+  var m = String(v).replace(/,/g, '').match(/([\d.]+)\s*(KB|MB|GB|B)?/i);
+  if (!m) return 0;
+  var n = parseFloat(m[1]);
+  var unit = (m[2] || 'B').toUpperCase();
+  if (unit === 'GB') n *= 1073741824;
+  else if (unit === 'MB') n *= 1048576;
+  else if (unit === 'KB') n *= 1024;
+  return Math.round(n);
+}
 function serverRecord(s) {
   return {
     name: s.name || '', link: s.link || '', quality: s.quality || '',
+    /* Catalog payload currently has no size field (verified live);
+       keep reading it in case upstream adds one. */
+    size: parseSizeBytes(s.size || s.file_size || s.fileSize || s.filesize),
     direct: s.direct_link === true || s.directLink === true,
     visible: s.visible == null ? true : s.visible === true
   };
@@ -1246,6 +1261,7 @@ function openServers(ep, autoPlay) {
       $('servers-loading').classList.add('hidden');
       buildServers();
       if (autoPlay && servers.length) playServer(servers[serverFocus], ep);
+      else probeServers(ep);  /* size + response time, filled in async */
     })
     .catch(function (e) {
       $('servers-loading').textContent = 'تعذر تحميل السيرفرات: ' + e.message;
@@ -1257,7 +1273,8 @@ function buildServers() {
   serverEls = servers.map(function (s) {
     var el = document.createElement('div');
     el.className = 'server';
-    el.innerHTML = esc(s.name) + ' <span class="q">' + esc(s.quality) + '</span>';
+    el.innerHTML = esc(s.name) + ' <span class="q">' + esc(s.quality) + '</span>' +
+      '<span class="meta">جارٍ قياس الحجم وسرعة الاستجابة…</span>';
     wrap.appendChild(el);
     return el;
   });
@@ -1269,7 +1286,123 @@ function applyServerFocus() {
     el.classList.toggle('focused', i === serverFocus);
   });
   $('servers').style.transform =
-    'translate3d(0,' + (-Math.max(0, serverFocus - 5) * 104) + 'px,0)';
+    'translate3d(0,' + (-Math.max(0, serverFocus - 5) * 134) + 'px,0)';
+}
+
+/* Server comparison: file size + response time per server, measured
+   lazily after the list renders (never blocks it), max 3 in parallel,
+   cached for the session per episode+link. Size sources, in order:
+   catalog field (absent today), MediaFire page text / GoFile API item
+   (captured during resolve), HEAD Content-Length, Range total.
+   «استجابة» is resolve+headers time — a responsiveness proxy, not
+   measured download throughput, and is labeled as such. */
+var serverProbeCache = {}, serverProbeGen = 0;
+function fmtSize(bytes) {
+  if (!bytes) return '';
+  if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + ' GB';
+  if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+  return Math.round(bytes / 1024) + ' KB';
+}
+function fmtMs(ms) {
+  return ms >= 1000 ? (ms / 1000).toFixed(1) + ' ث' : Math.round(ms) + 'ms';
+}
+function probeTimeout(promise, ms) {
+  return Promise.race([promise, new Promise(function (_, reject) {
+    setTimeout(function () { reject(new Error('timeout')); }, ms);
+  })]);
+}
+function headSize(url) {
+  return fetch(url, { method: 'HEAD', redirect: 'follow' }).then(function (r) {
+    var len = parseInt(r.headers.get('content-length') || '', 10);
+    if (r.ok && len > 0) return len;
+    throw new Error('no-length');
+  }).catch(function () {
+    /* Some hosts refuse HEAD (MediaFire direct: 403) or omit length;
+       a 1-byte Range GET exposes the total in Content-Range. Headers
+       arrive before the body, so cancel immediately on a 200. */
+    return fetch(url, { headers: { Range: 'bytes=0-0' }, redirect: 'follow' })
+      .then(function (r) {
+        var total = 0;
+        var cr = r.headers.get('content-range') || '';
+        var m = cr.match(/\/(\d+)\s*$/);
+        if (m) total = parseInt(m[1], 10);
+        else if (r.status === 200)
+          total = parseInt(r.headers.get('content-length') || '', 10) || 0;
+        try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
+        return total;
+      });
+  });
+}
+function probeOne(server) {
+  var t0 = Date.now();
+  var savedCookie = player.goFileCookie;
+  return probeTimeout(resolveStreamMeta(server), 9000).then(function (meta) {
+    if (meta.size || server.size)
+      return { size: meta.size || server.size, ms: Date.now() - t0 };
+    return probeTimeout(headSize(meta.url), 9000).then(function (size) {
+      return { size: size || 0, ms: Date.now() - t0 };
+    }, function () {
+      return { size: 0, ms: Date.now() - t0 };
+    });
+  }).then(function (res) {
+    player.goFileCookie = savedCookie;  /* probe must not leak GF cookie */
+    return res;
+  }, function () {
+    player.goFileCookie = savedCookie;
+    return { size: 0, ms: 0, failed: true };
+  });
+}
+function probeServers(ep) {
+  var gen = ++serverProbeGen;
+  var queue = servers.map(function (s, i) { return i; });
+  function keyOf(s) {
+    return String(currentAnime && currentAnime._id) + '|' +
+           String(ep && ep.id) + '|' + s.link;
+  }
+  function paint() {
+    if (gen !== serverProbeGen || view !== 'servers') return;
+    var done = servers.map(function (s) { return serverProbeCache[keyOf(s)]; });
+    var measured = done.filter(function (d) { return d && !d.failed && d.ms; });
+    var sized = done.filter(function (d) { return d && d.size; });
+    var fastest = measured.length > 1
+      ? Math.min.apply(null, measured.map(function (d) { return d.ms; })) : 0;
+    var smallest = sized.length > 1
+      ? Math.min.apply(null, sized.map(function (d) { return d.size; })) : 0;
+    servers.forEach(function (s, i) {
+      var el = serverEls[i];
+      if (!el) return;
+      var meta = el.querySelector('.meta');
+      if (!meta) return;
+      var d = done[i];
+      if (!d) { meta.textContent = 'جارٍ قياس الحجم وسرعة الاستجابة…'; return; }
+      if (d.failed) { meta.textContent = 'تعذر القياس'; return; }
+      var parts = [];
+      parts.push(d.size ? fmtSize(d.size) : 'الحجم غير معروف');
+      if (d.ms) parts.push('استجابة ' + fmtMs(d.ms));
+      var html = esc(parts.join('  •  '));
+      if (fastest && d.ms === fastest) html += '<span class="badge">الأسرع</span>';
+      /* MF size is page text rounded to 0.01MB, PD is exact bytes;
+         treat near-equal sizes as tied for the badge. */
+      if (smallest && d.size && d.size <= smallest + 102400)
+        html += '<span class="badge">الأصغر</span>';
+      meta.innerHTML = html;
+    });
+  }
+  paint();
+  function worker() {
+    if (gen !== serverProbeGen) return;
+    var i = queue.shift();
+    if (i == null) return;
+    var s = servers[i];
+    var key = keyOf(s);
+    if (serverProbeCache[key]) { worker(); return; }
+    probeOne(s).then(function (res) {
+      serverProbeCache[key] = res;
+      paint();
+      worker();
+    });
+  }
+  for (var w = 0; w < 3; w++) worker();
 }
 
 /* ---------- stream resolution ---------- */
@@ -1278,23 +1411,34 @@ function isDirectMedia(url) {
          url.indexOf('/api/file/') !== -1;
 }
 function resolveStream(server) {
+  return resolveStreamMeta(server).then(function (meta) { return meta.url; });
+}
+/* Same resolution, plus file size when the source page/API states it
+   (MediaFire page text, GoFile item) so probing needs no extra HEAD. */
+function resolveStreamMeta(server) {
   var link = server.link;
-  if (server.direct || isDirectMedia(link)) return Promise.resolve(link);
+  if (server.direct || isDirectMedia(link))
+    return Promise.resolve({ url: link, size: 0 });
   var pd = link.match(/pixeldrain\.(?:com|net)\/(?:u|api\/file)\/([A-Za-z0-9_-]+)/i);
-  if (pd) return Promise.resolve('https://pixeldrain.com/api/file/' + pd[1]);
+  if (pd) return Promise.resolve({
+    url: 'https://pixeldrain.com/api/file/' + pd[1], size: 0 });
   if (/mediafire\.com\/(file|file_premium|download)\//i.test(link)) {
     return fetch(link).then(function (r) { return r.text(); }).then(function (html) {
       var m = html.match(/href="(https?:\/\/download[^"]+)"/i) ||
               html.match(/"(https?:\/\/[^"]*mediafireusercontent\.com[^"]*)"/i);
       if (!m) throw new Error('لم يتم العثور على رابط MediaFire المباشر');
-      return m[1].replace(/&amp;/g, '&');
+      var sz = html.match(/File size:\s*<span>([\d.]+\s*(?:KB|MB|GB))<\/span>/i) ||
+               html.match(/Download\s*\(([\d.]+\s*(?:KB|MB|GB))\)/i);
+      return { url: m[1].replace(/&amp;/g, '&'),
+               size: sz ? parseSizeBytes(sz[1]) : 0 };
     });
   }
   if (/streamtape|strtape/i.test(link)) {
     return fetch(link).then(function (r) { return r.text(); }).then(function (html) {
       var m = html.match(/get_video\?[^"' ]+/i);
       if (!m) throw new Error('لم يتم العثور على رابط Streamtape');
-      return 'https://streamtape.com/' + m[0].replace(/&amp;/g, '&');
+      return { url: 'https://streamtape.com/' + m[0].replace(/&amp;/g, '&'),
+               size: 0 };
     });
   }
   if (/gofile\.io/i.test(link)) return resolveGoFile(link);
@@ -1400,7 +1544,8 @@ function goFileDirect(item) {
 function resolveGoFile(link) {
   var m = link.match(/gofile\.io\/(?:d|c|f)\/([A-Za-z0-9_-]+)/i) ||
           link.match(/gofile\.io\/([A-Za-z0-9_-]+)\/?$/i);
-  if (/\.gofile\.io\/download\//i.test(link)) return Promise.resolve(link);
+  if (/\.gofile\.io\/download\//i.test(link))
+    return Promise.resolve({ url: link, size: 0 });
   if (!m) return Promise.reject(new Error('رابط GoFile غير مفهوم، اختر سيرفرًا آخر'));
   var contentId = m[1];
   return goFileToken().then(function (token) {
@@ -1435,7 +1580,8 @@ function resolveGoFile(link) {
       var direct = goFileDirect(children[i]);
       if (direct && isDirectMedia(direct) &&
           !/\.(zip|rar|7z)(\?|$)/i.test(children[i].name || direct))
-        return direct;
+        return { url: direct,
+                 size: parseSizeBytes(children[i].size) };
     }
     throw new Error('لم يتم العثور على فيديو في GoFile، اختر سيرفرًا آخر');
   });
@@ -1492,6 +1638,7 @@ function saveProgress() {
   storeSet('aw_cw', list.slice(0, 30));
 }
 function playServer(server, ep) {
+  serverProbeGen++;  /* stop pending server probes; playback owns bandwidth */
   var epLabel = ep ? ep.label : '';
   player.ep = ep || null;
   player.resumeAt = pendingResumeAt || 0;
@@ -1710,6 +1857,19 @@ function skipIntro() {
   seekBy(85000);
   playerFeedback('تخطي المقدمة +٨٥ ثانية');
 }
+/* Number keys 0-9 jump to 0%-90% of the episode (5 = halfway). */
+function seekToPercent(digit) {
+  var av = avplay();
+  if (!av) return;
+  if (!player.duration) { playerFeedback('جارٍ التحميل…'); playerUiShow(); return; }
+  var target = Math.floor(player.duration * digit / 10);
+  target = Math.max(0, Math.min(player.duration - 1000, target));
+  try { av.seekTo(target); } catch (e) {}
+  player.position = target;
+  playerFeedback((digit * 10) + '٪ — ' + fmtTime(target) +
+                 ' / ' + fmtTime(player.duration));
+  playerUiShow();
+}
 function epIndex() {
   if (!player.ep) return epFocus;
   for (var i = 0; i < episodes.length; i++)
@@ -1819,6 +1979,8 @@ function buildStatsItems() {
       act: function () { setSetting('datasaver', !dataSaver()); } },
     { label: 'اختصارات الأزرار الملونة: أحمر مفضلة • أصفر بحث • أزرق إعدادات • أخضر فاجئني',
       act: function () { showToast('أحمر: المفضلة — أصفر: البحث — أزرق: الإعدادات — أخضر: فاجئني (وفي المشغل: تخطي المقدمة)'); } },
+    { label: 'أزرار الأرقام في المشغل: 0-9 تقفز لنسبة من الحلقة (5 = النص)',
+      act: function () { showToast('في المشغل: زر 0 للبداية، 5 لنص الحلقة، 9 عند ٩٠٪ منها'); } },
     { label: 'مسح سجل البحث (' + getSearchHistory().length + ')',
       act: function () { storeSet('aw_search_hist', []); } },
     { label: kids.pin ? 'تغيير الرقم السري لوضع الأطفال' : 'تفعيل وضع الأطفال (تعيين رقم سري)',
@@ -2065,14 +2227,15 @@ var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13,
             FF: 417, RW: 412, STOP: 413, GREEN: 404, RED: 403,
             YELLOW: 405, BLUE: 406, CHUP: 427, CHDOWN: 428 };
 function registerKeys() {
-  try {
-    ['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaFastForward',
-     'MediaRewind', 'MediaStop', 'ColorF0Red', 'ColorF1Green',
-     'ColorF2Yellow', 'ColorF3Blue',
-     'ChannelUp', 'ChannelDown'].forEach(function (k) {
-      tizen.tvinputdevice.registerKey(k);
-    });
-  } catch (e) { /* desktop browser preview */ }
+  ['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaFastForward',
+   'MediaRewind', 'MediaStop', 'ColorF0Red', 'ColorF1Green',
+   'ColorF2Yellow', 'ColorF3Blue',
+   'ChannelUp', 'ChannelDown',
+   /* Number keys for chapter jump in the player. */
+   '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach(function (k) {
+    try { tizen.tvinputdevice.registerKey(k); }
+    catch (e) { /* unsupported key / desktop browser preview */ }
+  });
 }
 document.addEventListener('keydown', function (e) {
   var k = e.keyCode;
@@ -2164,6 +2327,9 @@ document.addEventListener('keydown', function (e) {
       if (k !== KEY.BACK) { e.preventDefault(); return; }
     }
     if (k === KEY.BACK || k === KEY.STOP) { player.marathonCount = 0; stopPlayer(); show('details'); }
+    else if (k >= 48 && k <= 57) seekToPercent(k - 48);
+    else if (e.key >= '0' && e.key <= '9' && e.key.length === 1)
+      seekToPercent(parseInt(e.key, 10));
     else if (k === KEY.GREEN) skipIntro();
     else if (k === KEY.CHUP) gotoEpisode(1);
     else if (k === KEY.CHDOWN) gotoEpisode(-1);

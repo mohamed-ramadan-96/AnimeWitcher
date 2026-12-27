@@ -132,11 +132,17 @@ html,body { width:1920px; height:1080px; overflow:hidden; background:#0a0a0e; co
 #servers-viewport { height:820px; overflow:hidden; }
 #servers { display:flex; flex-direction:column; gap:16px; max-width:980px; will-change:transform;
   transition:transform .3s cubic-bezier(.22,.61,.21,1); padding:8px 4px; }
-.server { padding:26px 34px; font-size:31px; background:#1b1b23; border-radius:14px;
+.server { padding:20px 34px; font-size:31px; background:#1b1b23; border-radius:14px;
   transition:transform .18s ease-out, background-color .18s ease-out, color .18s ease-out; }
 .server.focused { background:var(--accent); color:var(--accent-ink); font-weight:700; transform:scale(1.03); }
 .server .q { color:#9a9aa5; font-size:25px; }
 .server.focused .q { color:#444; }
+.server .meta { display:block; margin-top:6px; font-size:24px; font-weight:400; color:#9a9aa5; }
+.server.focused .meta { color:#444; }
+.server .badge { display:inline-block; margin-right:10px; padding:2px 12px;
+  border-radius:999px; background:rgba(255,255,255,.14); color:#fff;
+  font-size:21px; font-weight:700; vertical-align:middle; }
+.server.focused .badge { background:rgba(0,0,0,.22); color:var(--accent-ink); }
 
 /* Player */
 #view-player { background:#000; animation:none; }
