@@ -26,7 +26,11 @@ class HomeHeroFrame extends ConsumerWidget {
         !isWide &&
         ResponsiveBreakpoints.isHandset(context) &&
         size.height > size.width;
-    final height = (context.isDesktop || isTv)
+    // TV: the hero is a slim banner (~quarter screen), not the
+    // desktop half-screen showcase — rows are the content on TV.
+    final height = isTv
+        ? size.height * 0.27
+        : context.isDesktop
         ? size.height * (isCompactLandscape ? 0.72 : 0.60)
         : isCompactLandscape
         ? size.height * 0.72

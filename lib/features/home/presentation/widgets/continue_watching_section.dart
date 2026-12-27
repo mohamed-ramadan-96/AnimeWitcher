@@ -333,7 +333,7 @@ class _ContinueWatchingSectionState
     // gets the wide card explicitly: 360 wide at a true 16:9.
     final isLarge = isTv || context.isTabletOrLarger;
 
-    final preferredWidth = isLarge ? 360.0 : 280.0;
+    final preferredWidth = isTv ? 288.0 : isLarge ? 360.0 : 280.0;
     final scaler = MediaQuery.textScalerOf(context);
     // Reserve room for the series, episode and subtitle, including Readex
     // Pro's Arabic line metrics and a clear margin above the progress bar.
@@ -355,8 +355,8 @@ class _ContinueWatchingSectionState
         children: [
           HomeSectionHeader(
             title: widget.title,
-            topPadding: widget.topPadding ?? 24,
-            bottomPadding: 12,
+            topPadding: widget.topPadding ?? (isTv ? 10 : 24),
+            bottomPadding: isTv ? 4 : 12,
             action: TextButton.icon(
               style: TextButton.styleFrom(
                 foregroundColor: Theme.of(context).colorScheme.error,

@@ -376,8 +376,8 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
     final remainingLabel = !isTv || isLivestream
         ? null
         : _remainingLabel(context, history);
-    final titleSize = isTv ? 20.0 : 12.0;
-    final episodeSize = isTv ? 16.0 : 14.0;
+    final titleSize = isTv ? 16.0 : 12.0;
+    final episodeSize = isTv ? 13.0 : 14.0;
     final secondarySize = isTv ? 13.0 : 12.0;
     final card = CardsWrapper(
       flightSourceRegistry: widget.flightSourceRegistry,
@@ -619,7 +619,7 @@ class _ContinueWatchingCardState extends ConsumerState<ContinueWatchingCard> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: isTv ? 22 : 14,
+                                fontSize: isTv ? 17 : 14,
                                 fontWeight: isTv
                                     ? FontWeight.bold
                                     : FontWeight.w600,

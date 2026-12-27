@@ -14,6 +14,7 @@ import '../../../../core/domain/entity/multimedia_item.dart';
 import '../../../../core/extensions/base_provider.dart';
 import '../../../../core/extensions/home_section_titles.dart';
 import '../../../../core/utils/catalog_label.dart';
+import '../../../../core/utils/catalog_rating.dart';
 import '../../../../core/utils/image_utils.dart';
 import '../../../../core/utils/responsive_breakpoints.dart';
 import 'home_poster_rail_layout.dart';
@@ -207,14 +208,29 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
     final flightSources = widget.flightShelfIdentity == null
         ? null
         : _flightSources ??= CardFlightSourceRegistry(_hasUniqueFlightSource);
-    final isPortrait = widget.forcePortrait || _isPortrait;
+    // TV home rails are wide 16:9 backdrop cards (Netflix density);
+    // manga keeps portrait covers. context.isTv carries the real
+    // leanback result — the 960x540 TV is compact by size, so no
+    // breakpoint may decide this. Traversal is untouched: same
+    // stops, same order, only card geometry changes.
+    final tvLandscape =
+        context.isTv &&
+        widget.mediaList.isNotEmpty &&
+        widget.mediaList.first.contentType != MultimediaContentType.manga;
+    final isPortrait = tvLandscape
+        ? false
+        : widget.forcePortrait || _isPortrait;
     final timing =
         widget.category == ViewAllCategory.providerContent &&
             isLatestEpisodesSectionTitle(widget.title)
         ? MultimediaCardTiming.latestEpisode
         : MultimediaCardTiming.catalog;
     final (:cardWidth, :listHeight, :spacing, :horizontalPadding) =
-        homePosterRailLayout(context, isPortrait: isPortrait);
+        homePosterRailLayout(
+          context,
+          isPortrait: isPortrait,
+          tvLandscape: tvLandscape,
+        );
     // Captured for card quick actions: a rail card can be evicted while
     // its sheet is open, the shelf itself stays mounted under it.
     final shelfContext = context;
@@ -290,6 +306,9 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
                       ? null
                       : flightSources,
                   timing: timing,
+                  tvRail: tvLandscape,
+                  widthOverride: tvLandscape ? cardWidth : null,
+                  compact: tvLandscape,
                   heroTag: uniqueTag,
                   highlightWatching: widget.highlightedWatching.contains(
                     item,
@@ -314,6 +333,9 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
                 final showBadge =
                     context.isTv &&
                     timing == MultimediaCardTiming.latestEpisode;
+                final focusInfo = tvLandscape
+                    ? _TvFocusInfo(item: item, child: card)
+                    : card;
                 return Padding(
                   key: ValueKey('${widget.title}-rail-$index'),
                   padding: EdgeInsetsDirectional.only(end: spacing),
@@ -321,7 +343,7 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
                       ? Stack(
                           clipBehavior: Clip.none,
                           children: [
-                            card,
+                            focusInfo,
                             Positioned(
                               top: 6,
                               left: 6,
@@ -334,7 +356,7 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
                             ),
                           ],
                         )
-                      : card,
+                      : focusInfo,
                 );
               },
             ),
@@ -343,3 +365,76 @@ class _MediaHorizontalListState extends State<MediaHorizontalList> {
 }
 
 /// Small arrow button used in section headers on desktop.
+
+/// Rating/year overlay shown only on the focused TV rail card; the
+/// rest of the row stays clean artwork + title. The wrapper Focus
+/// cannot request focus and skips traversal, so the D-pad stop set
+/// and order are exactly the card's own — it only observes.
+class _TvFocusInfo extends StatefulWidget {
+  const _TvFocusInfo({required this.item, required this.child});
+
+  final MultimediaItem item;
+  final Widget child;
+
+  @override
+  State<_TvFocusInfo> createState() => _TvFocusInfoState();
+}
+
+class _TvFocusInfoState extends State<_TvFocusInfo> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final rating = preferredCatalogRating(widget.item);
+    final year = multimediaCardYear(widget.item);
+    final label = [
+      if (rating != null) '★ ${formatCatalogRatingScore(rating.score)}',
+      if (year != null && year > 0) '$year',
+    ].join('  •  ');
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) {
+        if (mounted && focused != _focused) {
+          setState(() => _focused = focused);
+        }
+      },
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          widget.child,
+          if (_focused && label.isNotEmpty)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 21,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Color(0xCC000000)],
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 10, 6, 3),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -59,12 +59,15 @@ class _HomeSectionHeaderState extends State<HomeSectionHeader> {
     final topPadding = widget.topPadding;
     final bottomPadding = widget.bottomPadding;
     final isDesktop = context.isDesktop;
-    // Same inset as the rails below, TV included, so the title
-    // aligns with the first card.
+    final isTv = context.isTv;
+    // Same inset as the rails below (TV rails inset 16), so the
+    // title aligns with the first card.
     final horizontalPadding = isDesktop
         ? LayoutConstants.dashboardContentPadding
+        : isTv
+        ? 16.0
         : LayoutConstants.spacingMd;
-    final titleSize = isDesktop ? 24.0 : 20.0;
+    final titleSize = isDesktop ? 24.0 : isTv ? 16.0 : 20.0;
     final scaledTitle = MediaQuery.textScalerOf(context).scale(titleSize);
     final wrapTitle = scaledTitle > titleSize * 1.2;
     final heading = Column(
@@ -125,9 +128,9 @@ class _HomeSectionHeaderState extends State<HomeSectionHeader> {
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           horizontalPadding,
-          topPadding ?? LayoutConstants.spacingLg,
+          topPadding ?? (isTv ? 10 : LayoutConstants.spacingLg),
           horizontalPadding,
-          bottomPadding,
+          isTv ? 4 : bottomPadding,
         ),
         child: FocusTraversalGroup(
           policy: OrderedTraversalPolicy(),
@@ -188,6 +191,7 @@ class HomeViewAllButton extends StatelessWidget {
       child: Text(
         label,
         semanticsLabel: section == null ? null : '$label، $section',
+        style: isTv ? const TextStyle(fontSize: 13) : null,
       ),
     );
   }

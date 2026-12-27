@@ -1043,7 +1043,7 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
             Positioned(
               left: safe.left + captionInset,
               right: safe.right + captionInset,
-              bottom: 48,
+              bottom: _isTv ? 14 : 48,
               child: Transform.translate(
                 offset: Offset(0, contentOffset),
                 child: interactiveContent,
@@ -1082,11 +1082,13 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
             .join(' • ') ??
         '';
     final size = MediaQuery.sizeOf(context);
+    // TV hero is a slim banner: compact logo/title, no synopsis.
     final compactLandscape =
+        _isTv ||
         context.isHandsetLandscape ||
         (context.isDesktopLandscape && size.height < 560);
     final hasLogo = logoUrl != null && logoUrl.isNotEmpty;
-    final synopsis = isDesktop ? movie.description?.trim() ?? '' : '';
+    final synopsis = isDesktop && !_isTv ? movie.description?.trim() ?? '' : '';
     int synopsisLines = 0;
     if (synopsis.isNotEmpty) {
       // The title and Play must survive short windows and large text. Budget
@@ -1187,7 +1189,7 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
               ),
             ),
           ],
-          const SizedBox(height: 20),
+          SizedBox(height: _isTv ? 8 : 20),
           Builder(
             builder: (context) =>
                 _buildHeroActions(context, movie, theme, title),
@@ -1288,8 +1290,8 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
     bool isDesktop = false,
     bool compactLandscape = false,
   }) {
-    final logoHeight = compactLandscape ? 88.0 : 140.0;
-    final logoWidth = compactLandscape ? 220.0 : 300.0;
+    final logoHeight = _isTv ? 44.0 : compactLandscape ? 88.0 : 140.0;
+    final logoWidth = _isTv ? 160.0 : compactLandscape ? 220.0 : 300.0;
     final path = Uri.tryParse(logoUrl)?.path.toLowerCase();
     if (path?.endsWith('.svg') == true) {
       return SvgPicture.network(
@@ -1433,9 +1435,9 @@ class _HeroPlayButtonState extends State<_HeroPlayButton> {
                 : null,
             onFocusChange: (focused) => setState(() => _isFocused = focused),
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 22,
-                vertical: 12,
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.isTv ? 16 : 22,
+                vertical: widget.isTv ? 8 : 12,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

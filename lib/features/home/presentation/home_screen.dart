@@ -1904,7 +1904,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Widget _buildListShimmer(BuildContext context) {
     final (:cardWidth, :listHeight, :spacing, :horizontalPadding) =
-        homePosterRailLayout(context, isPortrait: true);
+        homePosterRailLayout(
+          context,
+          isPortrait: !context.isTv,
+          tvLandscape: context.isTv,
+        );
 
     return Directionality(
       textDirection: TextDirection.rtl,

@@ -328,6 +328,13 @@ class MultimediaCard extends StatelessWidget {
   final FocusNode? focusNode;
   final bool compact;
 
+  /// TV home rail variant: wide 16:9 backdrop card at [widthOverride],
+  /// title-only caption (rating/year move to the focused overlay the
+  /// rail draws). Null/false everywhere else — grids, search, library
+  /// and phone rails are byte-identical to before.
+  final double? widthOverride;
+  final bool tvRail;
+
   /// Shows the same poster shimmer used on home, view-all, and library
   /// while artwork is still downloading.
   final bool showImageLoadingShimmer;
@@ -383,6 +390,8 @@ class MultimediaCard extends StatelessWidget {
     this.isPortrait = true,
     this.focusNode,
     this.compact = false,
+    this.widthOverride,
+    this.tvRail = false,
     this.episodeBadge,
     this.showImageLoadingShimmer = true,
     this.subtitle,
@@ -413,6 +422,8 @@ class MultimediaCard extends StatelessWidget {
     this.enableKeyboardSelection = false,
     this.focusNode,
     this.compact = false,
+    this.widthOverride,
+    this.tvRail = false,
     this.isPortrait = true,
     this.showImageLoadingShimmer = true,
     bool showRelationBadge = false,
@@ -424,7 +435,9 @@ class MultimediaCard extends StatelessWidget {
   }) : _flightIdentity = flightSourceRegistry == null
            ? (item.provider, item.url)
            : multimediaCardFlightIdentity(item),
-       imageUrl = AppImageFallbacks.poster(item.posterUrl),
+       imageUrl = AppImageFallbacks.poster(
+         tvRail ? item.backdropImageUrl : item.posterUrl,
+       ),
        malId = item.artworkLookupMalId,
        lookupTitle = item.artworkLookupTitle,
        manga = item.contentType == MultimediaContentType.manga,
@@ -457,10 +470,9 @@ class MultimediaCard extends StatelessWidget {
   }
 
   Widget _buildWithCountdown(BuildContext context, String? countdown) {
-    final cardWidth = MultimediaCardLayout.cardWidth(
-      context,
-      isPortrait: isPortrait,
-    );
+    final cardWidth =
+        widthOverride ??
+        MultimediaCardLayout.cardWidth(context, isPortrait: isPortrait);
     final english = appUsesEnglish(context);
     final displayTitle = english ? _englishTitle ?? title : title;
     final badgeText = episodeBadge == null || episodeBadge!.trim().isEmpty
@@ -986,6 +998,19 @@ class MultimediaCard extends StatelessWidget {
       ),
     );
 
+    if (tvRail) {
+      return Padding(
+        padding: padding,
+        child: Text(
+          displayTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.left,
+          style: titleTextStyle,
+        ),
+      );
+    }
     return Padding(
       padding: padding,
       child: Directionality(
