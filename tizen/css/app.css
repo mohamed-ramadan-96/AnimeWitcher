@@ -113,18 +113,39 @@ html,body { width:1920px; height:1080px; overflow:hidden; background:#0a0a0e; co
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #details-sub:empty { display:none; }
 #details-story { font-size:27px; line-height:1.6; color:#dedee6; max-height:172px; overflow:hidden; }
-#episodes-title { font-size:36px; margin:30px 0 18px; }
-#episodes-viewport { height:336px; overflow:hidden; }
-#episodes { display:flex; flex-wrap:wrap; gap:18px; will-change:transform;
-  transition:transform .3s cubic-bezier(.22,.61,.21,1); padding:8px 4px; }
-.ep { flex:0 0 284px; width:284px; height:118px; padding:18px 24px; background:#1b1b23;
-  border-radius:14px; overflow:hidden;
+#episodes-head { display:flex; align-items:center; gap:28px; margin:26px 0 20px; }
+#episodes-title { font-size:38px; margin:0; }
+#ep-sort-btn { padding:10px 30px; border-radius:999px; background:rgba(255,255,255,.12);
+  font-size:25px; font-weight:700; color:#fff;
   transition:transform .18s ease-out, background-color .18s ease-out, color .18s ease-out; }
-.ep .n { font-size:30px; font-weight:700; }
-.ep .nm { font-size:23px; color:#a9a9b6; margin-top:6px; height:32px; overflow:hidden;
+#ep-sort-btn.focused { background:var(--accent); color:var(--accent-ink); transform:scale(1.07); }
+#episodes-viewport { height:392px; overflow:hidden; }
+#episodes { display:flex; flex-wrap:wrap; gap:24px; will-change:transform;
+  transition:transform .3s cubic-bezier(.22,.61,.21,1); padding:10px 6px; }
+.ep { flex:0 0 876px; width:876px; height:110px; padding:0 30px; background:#1b1b23;
+  border-radius:16px; overflow:hidden; position:relative;
+  display:flex; align-items:center; gap:26px;
+  transition:transform .18s ease-out, background-color .18s ease-out, color .18s ease-out; }
+.ep .badge { flex:0 0 76px; width:76px; height:76px; border-radius:50%;
+  background:rgba(255,255,255,.1); color:var(--accent);
+  display:flex; align-items:center; justify-content:center;
+  font-size:32px; font-weight:700;
+  transition:background-color .18s ease-out, color .18s ease-out; }
+.ep .txt { flex:1; min-width:0; }
+.ep .n { font-size:31px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ep .nm { font-size:24px; color:#a9a9b6; margin-top:5px; height:32px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   transition:color .18s ease-out; }
-.ep.focused { background:var(--accent); color:var(--accent-ink); transform:scale(1.06); }
+.ep .watched { flex:0 0 auto; font-size:34px; color:#7ee787; font-weight:700; }
+.ep .prog { position:absolute; left:0; right:0; bottom:0; height:6px;
+  background:rgba(255,255,255,.18); }
+.ep .prog i { display:block; height:100%; background:var(--accent); }
+.ep.focused { background:var(--accent); color:var(--accent-ink); transform:scale(1.035); }
+.ep.focused .badge { background:rgba(0,0,0,.22); color:var(--accent-ink); }
 .ep.focused .nm { color:#333; }
+.ep.focused .watched { color:#1c6b2a; }
+.ep.focused .prog { background:rgba(0,0,0,.2); }
+.ep.focused .prog i { background:var(--accent-ink); }
 
 /* Servers */
 #view-servers { padding:128px 60px 0; }
@@ -186,7 +207,6 @@ html,body { width:1920px; height:1080px; overflow:hidden; background:#0a0a0e; co
 #fav-btn.focused { background:var(--accent); color:var(--accent-ink); transform:scale(1.07); }
 #fav-btn.on { color:var(--accent); }
 #fav-btn.on.focused { color:var(--accent-ink); }
-#episodes-title { margin-top:18px; }
 
 /* Player controls + feedback */
 #player-controls { display:flex; gap:18px; margin-top:20px; }
@@ -206,8 +226,6 @@ html,body { width:1920px; height:1080px; overflow:hidden; background:#0a0a0e; co
 #later-btn.focused { background:var(--accent); color:var(--accent-ink); transform:scale(1.07); }
 #later-btn.on { color:var(--accent); } #later-btn.on.focused { color:var(--accent-ink); }
 #fav-btn { margin-top:0; }
-.ep { position:relative; }
-.ep .watched { position:absolute; left:18px; top:14px; font-size:30px; color:#7ee787; font-weight:700; }
 .ep.focused .watched { color:#0a6b1e; }
 #search-filters { display:flex; gap:16px; margin-top:24px; }
 .chip { padding:12px 30px; border-radius:28px; background:#1b1b23; font-size:26px; font-weight:700;

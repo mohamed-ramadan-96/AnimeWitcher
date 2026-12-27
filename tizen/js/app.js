@@ -978,7 +978,16 @@ var similar = { items: [], focus: 0, els: [], forId: '' };
 var detailsAction = 0;  /* 0 fav, 1 later */
 var pendingResumeAt = 0;
 var pendingEpisodeId = '';
-var EP_COLS = 6, EP_ROW_H = 136;
+var EP_COLS = 2, EP_ROW_H = 134;
+var epDisplay = [];  /* episodes in shown order; `episodes` stays ascending
+                        so next/previous-episode logic is unaffected */
+function epSortDesc() { return setting('epSortDesc', false) === true; }
+function refreshSortBtn() {
+  $('ep-sort-btn').textContent = epSortDesc()
+    ? 'الترتيب: من الأخيرة ↓' : 'الترتيب: من الأولى ↑';
+  $('ep-sort-btn').classList.toggle('focused', detailsZone === 'sort');
+}
+function focusedEpisode() { return epDisplay[epFocus] || null; }
 
 function refreshFavBtn() {
   var on = currentAnime && isFav(currentAnime._id);
@@ -1074,42 +1083,67 @@ function finishEpisodes() {
   if (pendingEpisodeId) {
     var want = String(pendingEpisodeId);
     pendingEpisodeId = '';
-    for (var i = 0; i < episodes.length; i++) {
-      if (String(episodes[i].id) === want) {
+    for (var i = 0; i < epDisplay.length; i++) {
+      if (String(epDisplay[i].id) === want) {
         epFocus = i;
         applyEpisodeFocus();
-        openServers(episodes[i]);
+        openServers(epDisplay[i]);
         break;
       }
     }
   }
 }
 function buildEpisodes() {
+  epDisplay = epSortDesc() ? episodes.slice().reverse() : episodes.slice();
   var wrap = $('episodes');
   wrap.innerHTML = '';
-  epEls = episodes.slice(0, 600).map(function (ep) {
+  var cw = getCW();
+  epEls = epDisplay.slice(0, 600).map(function (ep) {
     var el = document.createElement('div');
     el.className = 'ep';
+    var badge = document.createElement('div');
+    badge.className = 'badge';
+    badge.textContent = ep.number;
+    el.appendChild(badge);
+    var txt = document.createElement('div');
+    txt.className = 'txt';
     var n = document.createElement('div');
     n.className = 'n';
     n.textContent = ep.label;
-    el.appendChild(n);
+    txt.appendChild(n);
+    var nm = document.createElement('div');
+    nm.className = 'nm';
+    nm.textContent = (ep.name && ep.name !== ep.label) ? ep.name : '';
+    txt.appendChild(nm);
+    el.appendChild(txt);
     if (currentAnime && isWatched(currentAnime._id, ep.id)) {
       var wk = document.createElement('div');
       wk.className = 'watched';
       wk.textContent = '✓';
       el.appendChild(wk);
     }
-    var nm = document.createElement('div');
-    nm.className = 'nm';
-    nm.textContent = (ep.name && ep.name !== ep.label) ? ep.name : '';
-    el.appendChild(nm);
+    if (currentAnime) {
+      for (var i = 0; i < cw.length; i++) {
+        if (String(cw[i].animeId) === String(currentAnime._id) &&
+            String(cw[i].episodeId) === String(ep.id) && cw[i].duration) {
+          var prog = document.createElement('div');
+          prog.className = 'prog';
+          var fill = document.createElement('i');
+          fill.style.width =
+            Math.min(100, cw[i].position / cw[i].duration * 100) + '%';
+          prog.appendChild(fill);
+          el.appendChild(prog);
+          break;
+        }
+      }
+    }
     wrap.appendChild(el);
     return el;
   });
   if (!episodes.length) wrap.innerHTML = '<div class="msg">لا توجد حلقات</div>';
   $('episodes-title').textContent =
     'الحلقات' + (episodes.length ? ' (' + episodes.length + ')' : '');
+  refreshSortBtn();
   applyEpisodeFocus();
 }
 function applyEpisodeFocus() {
@@ -1117,6 +1151,7 @@ function applyEpisodeFocus() {
     el.classList.toggle('focused', detailsZone === 'eps' && i === epFocus);
   });
   refreshFavBtn();
+  refreshSortBtn();
   var row = Math.floor(epFocus / EP_COLS);
   $('episodes').style.transform =
     'translate3d(0,' + (-Math.max(0, row - 1) * EP_ROW_H) + 'px,0)';
@@ -1188,17 +1223,23 @@ function moveEpisodes(dx, dy) {
     return;
   }
   if (detailsZone === 'actions') {
-    if (dy > 0) detailsZone = 'eps';
+    if (dy > 0) detailsZone = 'sort';
     else if (dx) detailsAction = Math.max(0, Math.min(1, detailsAction + dx));
     applyEpisodeFocus();
     return;
   }
-  if (dy < 0 && epFocus < EP_COLS) { detailsZone = 'actions'; applyEpisodeFocus(); return; }
-  if (dy > 0 && epFocus + EP_COLS >= episodes.length && similar.items.length) {
+  if (detailsZone === 'sort') {
+    if (dy > 0) detailsZone = 'eps';
+    else if (dy < 0) detailsZone = 'actions';
+    applyEpisodeFocus();
+    return;
+  }
+  if (dy < 0 && epFocus < EP_COLS) { detailsZone = 'sort'; applyEpisodeFocus(); return; }
+  if (dy > 0 && epFocus + EP_COLS >= epDisplay.length && similar.items.length) {
     detailsZone = 'similar'; applyEpisodeFocus(); applySimilarFocus(); return;
   }
-  if (!episodes.length) return;
-  epFocus = Math.max(0, Math.min(episodes.length - 1, epFocus + dx + dy * EP_COLS));
+  if (!epDisplay.length) return;
+  epFocus = Math.max(0, Math.min(epDisplay.length - 1, epFocus + dx + dy * EP_COLS));
   applyEpisodeFocus();
 }
 
@@ -1417,6 +1458,8 @@ function resolveStream(server) {
    (MediaFire page text, GoFile item) so probing needs no extra HEAD. */
 function resolveStreamMeta(server) {
   var link = server.link;
+  if (/gofile\.io/i.test(link) && !/\.gofile\.io\/download\//i.test(link))
+    return resolveGoFile(link);
   if (server.direct || isDirectMedia(link))
     return Promise.resolve({ url: link, size: 0 });
   var pd = link.match(/pixeldrain\.(?:com|net)\/(?:u|api\/file)\/([A-Za-z0-9_-]+)/i);
@@ -1502,16 +1545,23 @@ function sha256Hex(ascii) {
   return result;
 }
 var goFileTokenCache = { token: '', expires: 0 };
-function goFileToken() {
-  if (goFileTokenCache.token && Date.now() < goFileTokenCache.expires)
+function goFileToken(forceNew) {
+  if (!forceNew && goFileTokenCache.token && Date.now() < goFileTokenCache.expires)
     return Promise.resolve(goFileTokenCache.token);
-  return fetchJson('https://api.gofile.io/accounts', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
-  }).then(function (res) {
+  var attempt = function () {
+    return fetchJson('https://api.gofile.io/accounts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+    });
+  };
+  return attempt().catch(function () { return attempt(); }).then(function (res) {
     var token = res && res.data && res.data.token;
-    if (!token) throw new Error('تعذر إنشاء جلسة GoFile، اختر سيرفرًا آخر');
+    if (!token)
+      throw new Error('GoFile: تعذر إنشاء جلسة الضيف، اختر سيرفرًا آخر');
     goFileTokenCache = { token: token, expires: Date.now() + 5 * 60 * 1000 };
+    player.goFileCookie = 'accountToken=' + token;
     return token;
+  }, function () {
+    throw new Error('GoFile: لا استجابة من الخادم عند إنشاء الجلسة، اختر سيرفرًا آخر');
   });
 }
 function goFileContents(contentId, token, lang) {
@@ -1527,6 +1577,8 @@ function goFileContents(contentId, token, lang) {
     return r.json().catch(function () { return {}; }).then(function (body) {
       return { http: r.status, status: body.status || '', data: body.data || null };
     });
+  }, function () {
+    throw new Error('GoFile: لا استجابة من الخادم عند جلب الملف، اختر سيرفرًا آخر');
   });
 }
 function goFileDirect(item) {
@@ -1541,49 +1593,69 @@ function goFileDirect(item) {
   }
   return '';
 }
+function goFileChildren(data) {
+  if (!data) return [];
+  if (data.type === 'file' || goFileDirect(data)) return [data];
+  if (data.children) {
+    return Array.isArray(data.children) ? data.children
+      : Object.keys(data.children).map(function (k) { return data.children[k]; });
+  }
+  return [];
+}
 function resolveGoFile(link) {
+  /* Direct CDN link still needs the accountToken cookie (verified:
+     without it GoFile 302-redirects to an HTML page). */
+  if (/\.gofile\.io\/download\//i.test(link))
+    return goFileToken().then(function () { return { url: link, size: 0 }; });
   var m = link.match(/gofile\.io\/(?:d|c|f)\/([A-Za-z0-9_-]+)/i) ||
           link.match(/gofile\.io\/([A-Za-z0-9_-]+)\/?$/i);
-  if (/\.gofile\.io\/download\//i.test(link))
-    return Promise.resolve({ url: link, size: 0 });
-  if (!m) return Promise.reject(new Error('رابط GoFile غير مفهوم، اختر سيرفرًا آخر'));
+  if (!m) return Promise.reject(new Error('GoFile: رابط غير مفهوم، اختر سيرفرًا آخر'));
   var contentId = m[1];
-  return goFileToken().then(function (token) {
-    player.goFileCookie = 'accountToken=' + token;
+  var fetchWithFallbacks = function (token) {
     return goFileContents(contentId, token, 'ar').then(function (res) {
-      if (res.http === 401) {
-        goFileTokenCache = { token: '', expires: 0 };
-        return goFileToken().then(function (t2) {
-          player.goFileCookie = 'accountToken=' + t2;
+      if (res.http === 401 || res.status === 'error-token')
+        return goFileToken(true).then(function (t2) {
+          token = t2;
           return goFileContents(contentId, t2, 'ar');
         });
-      }
+      return res;
+    }).then(function (res) {
       if (res.status === 'error-notPremium' || res.status === 'error-wt')
         return goFileContents(contentId, token, 'en-US');
       return res;
-    });
-  }).then(function (res) {
+    }).then(function (res) { res._token = token; return res; });
+  };
+  return goFileToken().then(fetchWithFallbacks).then(function (res) {
     if (res.status === 'error-notFound')
-      throw new Error('ملف GoFile غير موجود أو تم حذفه، اختر سيرفرًا آخر');
+      throw new Error('GoFile: الملف غير موجود أو تم حذفه، اختر سيرفرًا آخر');
     if (res.status === 'error-rateLimit')
-      throw new Error('GoFile يقيّد الطلبات مؤقتًا، انتظر قليلًا أو اختر سيرفرًا آخر');
-    if (!res.data || res.data.canAccess === false)
-      throw new Error('رفض GoFile التحقق من الجلسة، اختر سيرفرًا آخر');
-    var children = [];
-    var data = res.data;
-    if (data.type === 'file' || goFileDirect(data)) children = [data];
-    else if (data.children) {
-      children = Array.isArray(data.children) ? data.children
-        : Object.keys(data.children).map(function (k) { return data.children[k]; });
-    }
-    for (var i = 0; i < children.length; i++) {
-      var direct = goFileDirect(children[i]);
-      if (direct && isDirectMedia(direct) &&
-          !/\.(zip|rar|7z)(\?|$)/i.test(children[i].name || direct))
-        return { url: direct,
-                 size: parseSizeBytes(children[i].size) };
-    }
-    throw new Error('لم يتم العثور على فيديو في GoFile، اختر سيرفرًا آخر');
+      throw new Error('GoFile: تقييد مؤقت للطلبات، انتظر قليلًا أو اختر سيرفرًا آخر');
+    if (res.status === 'error-wt' || res.status === 'error-notPremium' ||
+        res.http === 401)
+      throw new Error('GoFile: رفض التحقق من الجلسة، اختر سيرفرًا آخر');
+    if (!res.data)
+      throw new Error('GoFile: رد غير متوقع من الخادم (' +
+                      (res.status || res.http) + ')، اختر سيرفرًا آخر');
+    if (res.data.canAccess === false)
+      throw new Error('GoFile: المجلد غير متاح أو محمي بكلمة مرور، اختر سيرفرًا آخر');
+    if (res.data.isFrozen || res.data.overloaded)
+      throw new Error('GoFile: الملف مجمّد أو عليه ضغط عالٍ حاليًا، اختر سيرفرًا آخر');
+    var children = goFileChildren(res.data);
+    var folders = children.filter(function (c) { return c.type === 'folder'; });
+    var files = children.filter(function (c) { return c.type !== 'folder'; });
+    var collect = folders.length && !files.length
+      ? goFileContents(folders[0].code || folders[0].id, res._token, 'ar')
+          .then(function (sub) { return goFileChildren(sub.data); })
+      : Promise.resolve(files);
+    return collect.then(function (items) {
+      for (var i = 0; i < items.length; i++) {
+        var direct = goFileDirect(items[i]);
+        if (direct && isDirectMedia(direct) &&
+            !/\.(zip|rar|7z)(\?|$)/i.test(items[i].name || direct))
+          return { url: direct, size: parseSizeBytes(items[i].size) };
+      }
+      throw new Error('GoFile: لم يتم العثور على فيديو قابل للتشغيل، اختر سيرفرًا آخر');
+    });
   });
 }
 
@@ -1702,6 +1774,9 @@ function playServer(server, ep) {
     });
     if (player.goFileCookie) {
       try { av.setStreamingProperty('COOKIE', player.goFileCookie); } catch (e) {}
+      try { av.setStreamingProperty('USER_AGENT',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'); } catch (e) {}
       player.goFileCookie = '';
     }
     av.prepareAsync(function () {
@@ -1885,7 +1960,7 @@ function gotoEpisode(delta) {
   }
   saveProgress();
   stopPlayer();
-  epFocus = idx;
+  epFocus = epSortDesc() ? episodes.length - 1 - idx : idx;
   applyEpisodeFocus();
   pendingResumeAt = 0;
   openServers(episodes[idx], true);  /* auto-pick preferred quality/server */
@@ -2447,8 +2522,8 @@ document.addEventListener('keydown', function (e) {
     else if (k === KEY.RIGHT) moveEpisodes(-1, 0);
     else if (k === KEY.DOWN) moveEpisodes(0, 1);
     else if (k === KEY.UP) moveEpisodes(0, -1);
-    else if (k === KEY.RED && detailsZone === 'eps' && episodes.length) {
-      var ep = episodes[epFocus];
+    else if (k === KEY.RED && detailsZone === 'eps' && epDisplay.length) {
+      var ep = epDisplay[epFocus];
       markWatched(currentAnime._id, ep.id, !isWatched(currentAnime._id, ep.id));
       buildEpisodes();
     }
@@ -2461,7 +2536,12 @@ document.addEventListener('keydown', function (e) {
       searchReturn = false;
       openDetails(similar.items[similar.focus]);
     }
-    else if (k === KEY.ENTER && episodes.length) openServers(episodes[epFocus]);
+    else if (k === KEY.ENTER && detailsZone === 'sort') {
+      setSetting('epSortDesc', !epSortDesc());
+      epFocus = 0;
+      buildEpisodes();
+    }
+    else if (k === KEY.ENTER && epDisplay.length) openServers(epDisplay[epFocus]);
   } else if (view === 'stats') {
     if (k === KEY.DOWN) { statsFocus = Math.min(statsItems.length - 1, statsFocus + 1); applyStatsFocus(); }
     else if (k === KEY.UP) { statsFocus = Math.max(0, statsFocus - 1); applyStatsFocus(); }
@@ -2473,7 +2553,7 @@ document.addEventListener('keydown', function (e) {
     if (k === KEY.DOWN) { serverFocus = Math.min(servers.length - 1, serverFocus + 1); applyServerFocus(); }
     else if (k === KEY.UP) { serverFocus = Math.max(0, serverFocus - 1); applyServerFocus(); }
     else if (k === KEY.ENTER && servers.length) {
-      playServer(servers[serverFocus], episodes[epFocus] || null);
+      playServer(servers[serverFocus], focusedEpisode());
     }
   }
   if ([KEY.LEFT, KEY.RIGHT, KEY.UP, KEY.DOWN, KEY.ENTER].indexOf(k) !== -1) e.preventDefault();
