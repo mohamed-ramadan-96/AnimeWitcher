@@ -8,6 +8,7 @@
 <script src="$WEBAPIS/webapis/webapis.js"></script>
 </head>
 <body>
+<div id="splash"><div id="splash-logo">AnimeWitcher</div><div id="splash-sub">جارٍ التحميل…</div></div>
 <div id="app">
   <header id="topbar">
     <span id="logo">AnimeWitcher</span>
@@ -53,10 +54,16 @@
           <p id="details-story"></p>
         </div>
       </div>
+      <div id="fav-btn">أضف للمفضلة</div>
       <h2 id="episodes-title">الحلقات</h2>
       <div id="episodes-viewport"><div id="episodes"></div></div>
       <div id="details-loading" class="msg hidden">جارٍ تحميل الحلقات…</div>
     </div>
+  </section>
+
+  <section id="view-grid" class="view hidden">
+    <h1 id="grid-title"></h1>
+    <div id="grid-viewport"><div id="grid"></div></div>
   </section>
 
   <section id="view-servers" class="view hidden">
@@ -71,8 +78,14 @@
       <div id="player-title"></div>
       <div id="player-bar"><div id="player-progress"></div></div>
       <div id="player-time">00:00 / 00:00</div>
-      <div id="player-hint">OK: تشغيل/إيقاف &nbsp;•&nbsp; ◀ ▶: تقديم/ترجيع ١٠ ثوانٍ &nbsp;•&nbsp; رجوع: خروج</div>
+      <div id="player-controls">
+        <span class="pbtn" id="pbtn-prev">الحلقة السابقة</span>
+        <span class="pbtn" id="pbtn-skip">تخطي المقدمة +٨٥ث</span>
+        <span class="pbtn" id="pbtn-next">الحلقة التالية</span>
+      </div>
+      <div id="player-hint">OK: تشغيل/إيقاف &nbsp;•&nbsp; ◀ ▶: تقديم/ترجيع ١٠ ثوانٍ &nbsp;•&nbsp; ▼: أزرار &nbsp;•&nbsp; أخضر: تخطي المقدمة &nbsp;•&nbsp; رجوع: خروج</div>
     </div>
+    <div id="player-feedback" class="hidden"></div>
     <div id="player-msg" class="msg hidden"></div>
   </section>
 </div>
