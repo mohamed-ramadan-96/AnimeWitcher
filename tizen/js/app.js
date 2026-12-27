@@ -31,10 +31,99 @@ function toggleFav(item) {
   var favs = getFavs();
   if (isFav(item._id)) favs = favs.filter(function (f) { return String(f._id) !== String(item._id); });
   else favs.unshift({ _id: item._id, name: titleOf(item), poster_uri: posterOf(item),
-                      cover_uri: backdropOf(item), type: item.type || '' });
+                      cover_uri: backdropOf(item), type: item.type || '',
+                      tags: item.tags || [] });
   storeSet('aw_fav', favs.slice(0, 100));
   return isFav(item._id);
 }
+
+function getLater() { return storeGet('aw_later', []); }
+function isLater(id) { return getLater().some(function (f) { return String(f._id) === String(id); }); }
+function toggleLater(item) {
+  var list = getLater();
+  if (isLater(item._id)) list = list.filter(function (f) { return String(f._id) !== String(item._id); });
+  else list.unshift({ _id: item._id, name: titleOf(item), poster_uri: posterOf(item),
+                      cover_uri: backdropOf(item), type: item.type || '', tags: item.tags || [] });
+  storeSet('aw_later', list.slice(0, 100));
+  return isLater(item._id);
+}
+/* Watched episodes: {animeId: [episodeId,...]} */
+function getWatched() { return storeGet('aw_watched', {}); }
+function isWatched(animeId, epId) {
+  var w = getWatched()[String(animeId)] || [];
+  return w.some(function (x) { return String(x) === String(epId); });
+}
+function markWatched(animeId, epId, on) {
+  var all = getWatched(), key = String(animeId);
+  var list = all[key] || [];
+  var had = list.some(function (x) { return String(x) === String(epId); });
+  if (on && !had) {
+    list.push(epId);
+    var st = getStats(); st.episodes = (st.episodes || 0) + 1; storeSet('aw_stats', st);
+  } else if (!on && had) {
+    list = list.filter(function (x) { return String(x) !== String(epId); });
+  }
+  all[key] = list;
+  storeSet('aw_watched', all);
+  return on;
+}
+function getStats() { return storeGet('aw_stats', { seconds: 0, episodes: 0, genres: {} }); }
+function setting(key, fallback) {
+  var v = storeGet('aw_set_' + key, null);
+  return v === null ? fallback : v;
+}
+function setSetting(key, value) { storeSet('aw_set_' + key, value); }
+/* Kids lock: simple hash only (not real security, just a child barrier). */
+function pinHash(pin) {
+  var h = 5381, str = 'aw-kids:' + pin;
+  for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return String(h);
+}
+function getKids() { return storeGet('aw_kids', { pin: '', genres: [] }); }
+var kidsUnlocked = false;
+function lockedGenres() {
+  var k = getKids();
+  return (k.pin && !kidsUnlocked) ? (k.genres || []) : [];
+}
+function itemLocked(item) {
+  var locked = lockedGenres();
+  if (!locked.length) return false;
+  var tags = item.tags || [];
+  return tags.some(function (t) { return locked.indexOf(t) !== -1; });
+}
+/* Navigation click: generated, no audio file. */
+var audioCtx = null;
+function navClick() {
+  if (!setting('sound', true)) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    var osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(840, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(620, audioCtx.currentTime + 0.045);
+    gain.gain.setValueAtTime(0.035, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.05);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.055);
+  } catch (e) {}
+}
+/* Toast (new-episode notice). ENTER/BACK dismisses without other action. */
+var toastTimer = null;
+function showToast(text) {
+  var el = $('toast');
+  el.textContent = text;
+  el.classList.remove('hidden');
+  el.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 9000);
+}
+function hideToast() {
+  var el = $('toast');
+  el.style.opacity = '0';
+  setTimeout(function () { el.classList.add('hidden'); }, 320);
+}
+function toastVisible() { return !$('toast').classList.contains('hidden'); }
 function serverFamily(name) {
   var n = String(name || '').toUpperCase();
   if (n.indexOf('MF') === 0 || n.indexOf('MEDIAFIRE') !== -1) return 'MF';
@@ -165,7 +254,7 @@ function algoliaQuery(index, params) {
 var view = 'home';
 function show(name) {
   view = name;
-  ['home', 'search', 'details', 'servers', 'player', 'grid'].forEach(function (v) {
+  ['home', 'search', 'details', 'servers', 'player', 'grid', 'stats'].forEach(function (v) {
     $('view-' + v).classList.toggle('hidden', v !== name);
   });
   $('topbar').style.display = name === 'player' ? 'none' : '';
@@ -244,7 +333,9 @@ function makeCard(item, eager) {
 var CARD_STEP = 216;   /* 196 card + 20 gap */
 var ROW_H = 492;   /* must match .row height in app.css */
 var homeRows = [];     /* [{title, items, trackEl, cardEls, col}] */
-var focus = { row: 0, zone: 'rows' };  /* zone: rows | searchBtn */
+var focus = { row: 0, zone: 'rows' };  /* zone: rows | top */
+var TOP_BTNS = ['search-btn', 'random-btn', 'stats-btn'];
+var topFocus = 0;
 var heroTimer = null, heroFront = 'a', heroUrl = '';
 
 function catalogQuery(offset, limit) {
@@ -283,7 +374,7 @@ function latestEpisodesQuery(limit) {
           _epName: h.episode_name ||
             (h.episode_number != null ? 'الحلقة ' + h.episode_number : '')
         };
-      }).filter(function (i) { return i._id; });
+      }).filter(function (i) { return i._id && passesFilters(i); }).slice(0, 40);
     });
 }
 function genreQuery(tag, limit) {
@@ -330,15 +421,19 @@ function loadHome() {
       homeRows = [
         { title: 'استكمل المشاهدة', items: cwRowItems(), kind: 'cw' },
         { title: 'المفضلة', items: getFavs(), kind: 'fav' },
+        { title: 'المشاهدة لاحقًا', items: getLater(), kind: 'later' },
         { title: 'آخر الحلقات', items: res[0], viewAll: true },
         { title: 'الأعلى تقييمًا', items: res[1], viewAll: true },
         { title: 'أفلام', items: res[2], viewAll: true },
-        { title: 'أكشن', items: res[4], viewAll: true },
-        { title: 'كوميدي', items: res[5], viewAll: true },
-        { title: 'دراما', items: res[6], viewAll: true },
-        { title: 'مغامرات', items: res[7], viewAll: true },
+        { title: 'أكشن', genre: 'أكشن', items: res[4], viewAll: true },
+        { title: 'كوميدي', genre: 'كوميدي', items: res[5], viewAll: true },
+        { title: 'دراما', genre: 'دراما', items: res[6], viewAll: true },
+        { title: 'مغامرات', genre: 'مغامرات', items: res[7], viewAll: true },
         { title: 'المزيد من الأعلى تقييمًا', items: res[3], viewAll: true }
-      ].filter(function (r) { return r.items.length; })
+      ].filter(function (r) {
+          if (r.genre && lockedGenres().indexOf(r.genre) !== -1) return false;
+          return r.items.length;
+        })
        .map(function (r) {
          r.col = 0;
          if (r.viewAll) r.items = r.items.concat([{ _viewAll: true, _rowTitle: r.title }]);
@@ -347,6 +442,7 @@ function loadHome() {
       $('home-loading').classList.add('hidden');
       buildHome();
       hideSplash();
+      checkNewEpisodes(res[0]);
     })
     .catch(function (e) {
       $('home-loading').textContent = 'تعذر تحميل الكتالوج: ' + e.message;
@@ -398,7 +494,9 @@ function applyHomeFocus(instant) {
   });
   $('rows').style.transform =
     'translate3d(0,' + (-focus.row * ROW_H) + 'px,0)';
-  $('search-btn').classList.toggle('focused', focus.zone === 'searchBtn');
+  TOP_BTNS.forEach(function (id, i) {
+    $(id).classList.toggle('focused', focus.zone === 'top' && i === topFocus);
+  });
   scheduleHero(instant);
 }
 function scheduleHero(instant) {
@@ -435,17 +533,58 @@ function updateHero() {
 }
 function moveHome(dx, dy) {
   if (!homeRows.length) return;
-  if (focus.zone === 'searchBtn') {
-    if (dy > 0) { focus.zone = 'rows'; applyHomeFocus(); }
+  if (focus.zone === 'top') {
+    if (dy > 0) { focus.zone = 'rows'; }
+    else if (dx) {  /* RTL: visual left = next button */
+      topFocus = Math.max(0, Math.min(TOP_BTNS.length - 1, topFocus + dx));
+    }
+    applyHomeFocus();
     return;
   }
-  if (dy < 0 && focus.row === 0) { focus.zone = 'searchBtn'; applyHomeFocus(); return; }
+  if (dy < 0 && focus.row === 0) { focus.zone = 'top'; applyHomeFocus(); return; }
   focus.row = Math.max(0, Math.min(homeRows.length - 1, focus.row + dy));
   var row = homeRows[focus.row];
   row.col = Math.max(0, Math.min(row.items.length - 1, row.col + dx));
   applyHomeFocus();
 }
 
+
+function openRandom() {
+  setStatus('جارٍ اختيار أنمي عشوائي…');
+  var offset = Math.floor(Math.random() * 240);
+  catalogQuery(offset, 24).then(function (items) {
+    items = items.filter(function (i) { return !itemLocked(i); });
+    if (!items.length) return catalogQuery(0, 24);
+    return items;
+  }).then(function (items) {
+    setStatus('');
+    if (items && items.length) {
+      searchReturn = false;
+      openDetails(items[Math.floor(Math.random() * items.length)]);
+    }
+  }).catch(function () { setStatus('تعذر اختيار أنمي عشوائي'); });
+}
+/* New-episode notice for favorites, compared against last seen state. */
+function checkNewEpisodes(recent) {
+  var favs = getFavs();
+  if (!favs.length || !recent || !recent.length) return;
+  var seen = storeGet('aw_seen_fav', {});
+  var firstRun = !Object.keys(seen).length;
+  var notices = [];
+  favs.forEach(function (f) {
+    var hit = null;
+    recent.forEach(function (r) {
+      if (String(r._id) === String(f._id) && !hit) hit = r;
+    });
+    if (!hit || !hit._epName) return;
+    if (!firstRun && seen[f._id] && seen[f._id] !== hit._epName)
+      notices.push(titleOf(f) + ' — ' + hit._epName);
+    seen[f._id] = hit._epName;
+  });
+  storeSet('aw_seen_fav', seen);
+  if (notices.length)
+    showToast('🔔 حلقة جديدة: ' + notices.join('  •  ') + '   (OK للإغلاق)');
+}
 /* ---------- view-all grid ---------- */
 var grid = { title: '', items: [], focus: 0, cardEls: [] };
 var GRID_COLS = 8;
@@ -483,7 +622,45 @@ function moveGrid(dx, dy) {
 var KB_AR = ['ابتثجحخدذر', 'زسشصضطظعغف', 'قكلمنهويةؤئ', 'ءآأإلألإلآة'];
 var KB_EN = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 var search = { query: '', lang: 'ar', zone: 'kb', kbRow: 0, kbCol: 0,
-               items: [], focus: 0, timer: null, seq: 0 };
+               items: [], focus: 0, timer: null, seq: 0,
+               filters: { year: 'الكل', type: 'الكل', state: 'الكل' }, filterFocus: 0 };
+var FILTER_DEFS = [
+  { key: 'year', label: 'السنة', values: ['الكل', '2026', '2025', '2024', '2023', '2022', '2021', '2020', 'قبل 2020'] },
+  { key: 'type', label: 'النوع', values: ['الكل', 'مسلسل', 'فيلم', 'اونا', 'اوفا'] },
+  { key: 'state', label: 'الحالة', values: ['الكل', 'مستمر', 'مكتمل'] }
+];
+function buildFilters() {
+  var wrap = $('search-filters');
+  wrap.innerHTML = '';
+  search.filterEls = FILTER_DEFS.map(function (def, i) {
+    var el = document.createElement('div');
+    el.className = 'chip';
+    el.textContent = def.label + ': ' + search.filters[def.key];
+    wrap.appendChild(el);
+    return el;
+  });
+}
+function cycleFilter() {
+  var def = FILTER_DEFS[search.filterFocus];
+  var idx = def.values.indexOf(search.filters[def.key]);
+  search.filters[def.key] = def.values[(idx + 1) % def.values.length];
+  buildFilters();
+  applySearchFocus();
+  runSearch(false);
+}
+function passesFilters(h) {
+  var f = search.filters, d = h.details || {};
+  if (itemLocked(h)) return false;
+  if (f.type !== 'الكل' && String(h.type || '').trim() !== f.type) return false;
+  if (f.state !== 'الكل' && String(d.state || '').trim() !== f.state) return false;
+  if (f.year !== 'الكل') {
+    var y = parseInt(String(d.year || '').match(/(19|20)\d\d/), 10);
+    if (!y) return false;
+    if (f.year === 'قبل 2020') { if (y >= 2020) return false; }
+    else if (y !== parseInt(f.year, 10)) return false;
+  }
+  return true;
+}
 var SEARCH_COLS = 5;
 
 function kbRows() {
@@ -499,6 +676,7 @@ function openSearch() {
   show('search');
   search.zone = 'kb'; search.kbRow = 0; search.kbCol = 0;
   buildKeyboard();
+  buildFilters();
   applySearchFocus();
 }
 function buildKeyboard() {
@@ -536,6 +714,9 @@ function applySearchFocus() {
     $('search-grid').style.transform =
       'translate3d(0,' + (-Math.max(0, gridRow - 1) * 374) + 'px,0)';
   }
+  if (search.filterEls) search.filterEls.forEach(function (el, i) {
+    el.classList.toggle('focused', search.zone === 'filters' && i === search.filterFocus);
+  });
   $('search-query').textContent = search.query;
   $('search-placeholder').style.display = search.query ? 'none' : '';
 }
@@ -605,16 +786,16 @@ function runSearch(jumpToResults) {
   }
   $('search-msg').textContent = 'جارٍ البحث…';
   algoliaQuery('series',
-    'query=' + encodeURIComponent(q) + '&hitsPerPage=40&page=0' +
+    'query=' + encodeURIComponent(q) + '&hitsPerPage=100&page=0' +
     '&attributesToHighlight=[]' +
     '&attributesToRetrieve=' + encodeURIComponent(
-      '["name","english_title","poster_uri","cover_uri","poster","type","details","story"]'))
+      '["name","english_title","poster_uri","cover_uri","poster","type","details","story","tags"]'))
     .then(function (hits) {
       if (seq !== search.seq) return;  /* stale response */
       search.items = hits.map(function (h) {
         h._id = h.objectID || h._id || '';
         return h;
-      }).filter(function (i) { return i._id; });
+      }).filter(function (i) { return i._id && passesFilters(i); }).slice(0, 40);
       search.focus = 0;
       var grid = $('search-grid');
       grid.innerHTML = '';
@@ -634,7 +815,12 @@ function runSearch(jumpToResults) {
     });
 }
 function moveSearch(dx, dy) {
-  if (search.zone === 'kb') {
+  if (search.zone === 'filters') {
+    if (dy > 0) search.zone = 'kb';
+    else if (dx) search.filterFocus = Math.max(0,
+      Math.min(FILTER_DEFS.length - 1, search.filterFocus + dx));
+  } else if (search.zone === 'kb') {
+    if (dy < 0 && search.kbRow === 0) { search.zone = 'filters'; applySearchFocus(); return; }
     var rows = kbRows();
     if (dx > 0 && search.kbCol >= rows[search.kbRow].length - 1 && search.items.length) {
       search.zone = 'results';  /* visual left edge -> results grid */
@@ -656,7 +842,8 @@ function moveSearch(dx, dy) {
 
 /* ---------- details + episodes ---------- */
 var currentAnime = null, episodes = [], epFocus = 0, epEls = [];
-var detailsZone = 'eps';  /* eps | fav */
+var detailsZone = 'eps';  /* eps | actions */
+var detailsAction = 0;  /* 0 fav, 1 later */
 var pendingResumeAt = 0;
 var pendingEpisodeId = '';
 var EP_COLS = 6, EP_ROW_H = 136;
@@ -665,7 +852,13 @@ function refreshFavBtn() {
   var on = currentAnime && isFav(currentAnime._id);
   $('fav-btn').textContent = on ? '★ في المفضلة' : 'أضف للمفضلة';
   $('fav-btn').classList.toggle('on', !!on);
-  $('fav-btn').classList.toggle('focused', detailsZone === 'fav');
+  $('fav-btn').classList.toggle('focused',
+    detailsZone === 'actions' && detailsAction === 0);
+  var later = currentAnime && isLater(currentAnime._id);
+  $('later-btn').textContent = later ? '🕐 في المشاهدة لاحقًا' : 'المشاهدة لاحقًا';
+  $('later-btn').classList.toggle('on', !!later);
+  $('later-btn').classList.toggle('focused',
+    detailsZone === 'actions' && detailsAction === 1);
 }
 function openDetails(item) {
   detailsZone = 'eps';
@@ -763,6 +956,12 @@ function buildEpisodes() {
     n.className = 'n';
     n.textContent = ep.label;
     el.appendChild(n);
+    if (currentAnime && isWatched(currentAnime._id, ep.id)) {
+      var wk = document.createElement('div');
+      wk.className = 'watched';
+      wk.textContent = '✓';
+      el.appendChild(wk);
+    }
     var nm = document.createElement('div');
     nm.className = 'nm';
     nm.textContent = (ep.name && ep.name !== ep.label) ? ep.name : '';
@@ -785,11 +984,13 @@ function applyEpisodeFocus() {
     'translate3d(0,' + (-Math.max(0, row - 1) * EP_ROW_H) + 'px,0)';
 }
 function moveEpisodes(dx, dy) {
-  if (detailsZone === 'fav') {
-    if (dy > 0) { detailsZone = 'eps'; applyEpisodeFocus(); }
+  if (detailsZone === 'actions') {
+    if (dy > 0) detailsZone = 'eps';
+    else if (dx) detailsAction = Math.max(0, Math.min(1, detailsAction + dx));
+    applyEpisodeFocus();
     return;
   }
-  if (dy < 0 && epFocus < EP_COLS) { detailsZone = 'fav'; applyEpisodeFocus(); return; }
+  if (dy < 0 && epFocus < EP_COLS) { detailsZone = 'actions'; applyEpisodeFocus(); return; }
   if (!episodes.length) return;
   epFocus = Math.max(0, Math.min(episodes.length - 1, epFocus + dx + dy * EP_COLS));
   applyEpisodeFocus();
@@ -1037,7 +1238,8 @@ function resolveGoFile(link) {
 /* ---------- AVPlay ---------- */
 var player = { duration: 0, position: 0, playing: false, uiTimer: null,
                ep: null, resumeAt: 0, lastSave: 0, goFileCookie: '',
-               controlsFocus: -1, feedbackTimer: null };
+               controlsFocus: -1, feedbackTimer: null, lastPos: 0,
+               autoCancelledFor: '', autoShown: -1 };
 function avplay() { return (window.webapis && webapis.avplay) || null; }
 function fmtTime(ms) {
   var s = Math.floor(ms / 1000);
@@ -1073,6 +1275,7 @@ function saveProgress() {
     return !(String(e.animeId) === String(currentAnime._id) &&
              String(e.episodeId) === String(player.ep.id));
   });
+  if (ratio >= 0.95) markWatched(currentAnime._id, player.ep.id, true);
   if (ratio > 0.02 && ratio < 0.95) {
     list.unshift({ animeId: currentAnime._id, title: titleOf(currentAnime),
       poster: posterOf(currentAnime), cover: backdropOf(currentAnime),
@@ -1088,7 +1291,11 @@ function playServer(server, ep) {
   player.resumeAt = pendingResumeAt || 0;
   pendingResumeAt = 0;
   player.controlsFocus = -1;
+  player.lastPos = 0;
+  player.autoShown = -1;
+  hideAutoplay();
   applyPlayerControls();
+  refreshPlayerBtns();
   savePref(server);
   show('player');
   $('player-title').textContent = titleOf(currentAnime) + ' — ' + epLabel;
@@ -1114,10 +1321,26 @@ function playServer(server, ep) {
           player.lastSave = Date.now();
           saveProgress();
         }
+        if (player.playing && player.lastPos && ms > player.lastPos &&
+            ms - player.lastPos < 3000) {
+          var st = getStats();
+          st.seconds = (st.seconds || 0) + (ms - player.lastPos) / 1000;
+          storeSet('aw_stats', st);
+        }
+        player.lastPos = ms;
         if (player.duration && player.duration - ms < 60000 && hasNextEpisode())
           playerUiShow();
+        updateAutoplayCountdown(ms);
       },
-      onstreamcompleted: function () { saveProgress(); stopPlayer(); show('details'); },
+      onstreamcompleted: function () {
+        if (player.ep && currentAnime) markWatched(currentAnime._id, player.ep.id, true);
+        saveProgress();
+        hideAutoplay();
+        if (setting('autoplay', true) && hasNextEpisode() &&
+            player.autoCancelledFor !== String(player.ep && player.ep.id)) {
+          gotoEpisode(1);
+        } else { stopPlayer(); show('details'); buildEpisodes(); }
+      },
       onerror: function (err) { playerMsg('خطأ في التشغيل: ' + err); }
     });
     if (player.goFileCookie) {
@@ -1134,9 +1357,104 @@ function playServer(server, ep) {
       player.resumeAt = 0;
       av.play();
       player.playing = true;
+      applySpeed(true);
+      applySubtitles(true);
+      refreshPlayerBtns();
       playerMsg('');
     }, function (err) { playerMsg('تعذر تجهيز الفيديو: ' + err); });
   }).catch(function (e) { playerMsg(e.message); });
+}
+function hideAutoplay() {
+  $('autoplay-countdown').classList.add('hidden');
+  player.autoShown = -1;
+}
+function updateAutoplayCountdown(ms) {
+  if (!setting('autoplay', true) || !hasNextEpisode() || !player.duration) {
+    hideAutoplay(); return;
+  }
+  if (player.autoCancelledFor === String(player.ep && player.ep.id)) {
+    hideAutoplay(); return;
+  }
+  var remain = Math.ceil((player.duration - ms) / 1000);
+  if (remain > 10 || remain < 0) { if (remain > 10) hideAutoplay(); return; }
+  if (remain !== player.autoShown) {
+    player.autoShown = remain;
+    var el = $('autoplay-countdown');
+    el.textContent = 'الحلقة التالية خلال ' + remain + '… (أي زر للإلغاء)';
+    el.classList.remove('hidden');
+    playerUiShow();
+  }
+  if (remain <= 0) { hideAutoplay(); gotoEpisode(1); }
+}
+var SPEEDS = [1, 1.25, 1.5, 2];
+function applySpeed(silent) {
+  var rate = setting('speed', 1);
+  var av = avplay();
+  var ok = false;
+  if (av && typeof av.setSpeed === 'function') {
+    try { av.setSpeed(rate); ok = true; } catch (e) {}
+  }
+  if (!silent)
+    playerFeedback(ok ? 'السرعة ' + rate + 'x'
+                      : 'السرعة ' + rate + 'x (غير مدعومة على هذا التلفاز؟)');
+  refreshPlayerBtns();
+  return ok;
+}
+function cycleSpeed() {
+  var cur = setting('speed', 1);
+  var idx = SPEEDS.indexOf(cur);
+  setSetting('speed', SPEEDS[(idx + 1) % SPEEDS.length]);
+  applySpeed(false);
+}
+/* Subtitles: apply when the stream actually carries a text track.
+   Most catalog servers are hard-subbed files with no separate track;
+   then we say so honestly instead of pretending. */
+var SUB_SIZES = ['صغير', 'متوسط', 'كبير'];
+function applySubtitles(silent) {
+  var sub = setting('sub', { size: 1, bg: true });
+  var av = avplay();
+  var hasText = false;
+  if (av && typeof av.getTotalTrackInfo === 'function') {
+    try {
+      var tracks = av.getTotalTrackInfo() || [];
+      for (var i = 0; i < tracks.length; i++) {
+        if (String(tracks[i].type).toUpperCase() === 'TEXT') {
+          hasText = true;
+          try { av.setSelectTrack('TEXT', tracks[i].index); } catch (e) {}
+          break;
+        }
+      }
+    } catch (e) {}
+  }
+  if (av && hasText && typeof av.setStreamingProperty === 'function') {
+    ['SUBTITLE_FONT_SIZE', 'TEXT_FONT_SIZE'].forEach(function (key) {
+      try { av.setStreamingProperty(key, String([24, 34, 46][sub.size])); } catch (e) {}
+    });
+    try {
+      av.setStreamingProperty('SUBTITLE_BACKGROUND',
+        sub.bg ? 'rgba(0,0,0,0.65)' : 'transparent');
+    } catch (e) {}
+  }
+  if (!silent)
+    playerFeedback(hasText
+      ? 'الترجمة: ' + SUB_SIZES[sub.size] + (sub.bg ? ' + خلفية' : ' بدون خلفية')
+      : 'لا توجد ترجمة منفصلة في هذا السيرفر (مدمجة في الفيديو)');
+  refreshPlayerBtns();
+  return hasText;
+}
+function cycleSubtitles() {
+  var sub = setting('sub', { size: 1, bg: true });
+  sub.size = (sub.size + 1) % 3;
+  if (sub.size === 0) sub.bg = !sub.bg;
+  setSetting('sub', sub);
+  applySubtitles(false);
+}
+function refreshPlayerBtns() {
+  $('pbtn-speed').textContent = 'السرعة ' + setting('speed', 1) + 'x';
+  var sub = setting('sub', { size: 1, bg: true });
+  $('pbtn-sub').textContent = 'الترجمة: ' + SUB_SIZES[sub.size];
+  $('pbtn-auto').textContent = 'تشغيل تلقائي: ' +
+    (setting('autoplay', true) ? 'يعمل' : 'متوقف');
 }
 function stopPlayer() {
   saveProgress();
@@ -1184,7 +1502,7 @@ function gotoEpisode(delta) {
   pendingResumeAt = 0;
   openServers(episodes[idx], true);  /* auto-pick preferred quality/server */
 }
-var PLAYER_BTNS = ['pbtn-prev', 'pbtn-skip', 'pbtn-next'];
+var PLAYER_BTNS = ['pbtn-prev', 'pbtn-skip', 'pbtn-next', 'pbtn-speed', 'pbtn-sub', 'pbtn-auto'];
 function applyPlayerControls() {
   PLAYER_BTNS.forEach(function (id, i) {
     $(id).classList.toggle('focused', i === player.controlsFocus);
@@ -1194,6 +1512,225 @@ function activatePlayerBtn() {
   if (player.controlsFocus === 0) gotoEpisode(-1);
   else if (player.controlsFocus === 1) skipIntro();
   else if (player.controlsFocus === 2) gotoEpisode(1);
+  else if (player.controlsFocus === 3) cycleSpeed();
+  else if (player.controlsFocus === 4) cycleSubtitles();
+  else if (player.controlsFocus === 5) {
+    setSetting('autoplay', !setting('autoplay', true));
+    refreshPlayerBtns();
+    playerFeedback('التشغيل التلقائي للحلقة التالية: ' +
+      (setting('autoplay', true) ? 'يعمل' : 'متوقف'));
+  }
+}
+
+
+/* ---------- stats + settings + kids lock + backup ---------- */
+var statsFocus = 0, statsItems = [];
+var LOCKABLE = ['أكشن', 'كوميدي', 'دراما', 'مغامرات', 'دموي', 'رعب'];
+function favoriteGenre() {
+  var counts = {};
+  getFavs().concat(getLater()).forEach(function (f) {
+    (f.tags || []).forEach(function (t) { counts[t] = (counts[t] || 0) + 1; });
+  });
+  var best = '', bestN = 0;
+  Object.keys(counts).forEach(function (t) {
+    if (counts[t] > bestN) { best = t; bestN = counts[t]; }
+  });
+  return best || '—';
+}
+function fmtWatchTime(sec) {
+  sec = Math.floor(sec || 0);
+  var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  if (h) return h + ' ساعة ' + m + ' دقيقة';
+  if (m) return m + ' دقيقة';
+  return sec + ' ثانية';
+}
+function openStats() {
+  show('stats');
+  $('backup-code').classList.add('hidden');
+  var st = getStats();
+  $('stats-summary').innerHTML =
+    '<div class="stat-box"><div class="v">' + esc(fmtWatchTime(st.seconds)) +
+    '</div><div class="l">وقت المشاهدة الكلي</div></div>' +
+    '<div class="stat-box"><div class="v">' + (st.episodes || 0) +
+    '</div><div class="l">حلقة شاهدتها</div></div>' +
+    '<div class="stat-box"><div class="v">' + esc(favoriteGenre()) +
+    '</div><div class="l">أكتر تصنيف في قوائمك</div></div>';
+  buildStatsItems();
+}
+function buildStatsItems() {
+  var kids = getKids();
+  statsItems = [
+    { label: 'صوت التنقل: ' + (setting('sound', true) ? 'يعمل' : 'متوقف'),
+      act: function () { setSetting('sound', !setting('sound', true)); } },
+    { label: 'التشغيل التلقائي للحلقة التالية: ' + (setting('autoplay', true) ? 'يعمل' : 'متوقف'),
+      act: function () { setSetting('autoplay', !setting('autoplay', true)); } },
+    { label: kids.pin ? 'تغيير الرقم السري لوضع الأطفال' : 'تفعيل وضع الأطفال (تعيين رقم سري)',
+      act: function () { openPin('set', function (pin) {
+        var k = getKids(); k.pin = pinHash(pin); storeSet('aw_kids', k);
+        kidsUnlocked = true; buildStatsItems();
+      }); } }
+  ];
+  if (kids.pin) {
+    statsItems.push({ label: kidsUnlocked ? 'قفل وضع الأطفال الآن' : 'فتح القفل بالرقم السري',
+      act: function () {
+        if (kidsUnlocked) { kidsUnlocked = false; loadHome(); }
+        else openPin('unlock', function () { kidsUnlocked = true; loadHome(); });
+      } });
+    LOCKABLE.forEach(function (g) {
+      var on = (kids.genres || []).indexOf(g) !== -1;
+      statsItems.push({ label: 'قفل تصنيف ' + g + ': ' + (on ? 'مقفل 🔒' : 'مفتوح'),
+        act: function () {
+          var k = getKids();
+          k.genres = k.genres || [];
+          if (k.genres.indexOf(g) !== -1)
+            k.genres = k.genres.filter(function (x) { return x !== g; });
+          else k.genres.push(g);
+          storeSet('aw_kids', k);
+        } });
+    });
+    statsItems.push({ label: 'إلغاء وضع الأطفال نهائيًا',
+      act: function () { openPin('unlock', function () {
+        storeSet('aw_kids', { pin: '', genres: [] });
+        kidsUnlocked = false; buildStatsItems();
+      }); } });
+  }
+  statsItems.push(
+    { label: 'تصدير نسخة احتياطية (عرض الكود)', act: exportBackup },
+    { label: 'استيراد نسخة احتياطية (إدخال الكود)', act: openImport }
+  );
+  statsFocus = Math.max(0, Math.min(statsItems.length - 1, statsFocus));
+  var wrap = $('stats-list');
+  wrap.innerHTML = '';
+  statsItems.forEach(function (item) {
+    var el = document.createElement('div');
+    el.className = 'stat-item';
+    el.textContent = item.label;
+    item.el = el;
+    wrap.appendChild(el);
+  });
+  applyStatsFocus();
+}
+function applyStatsFocus() {
+  statsItems.forEach(function (item, i) {
+    item.el.classList.toggle('focused', i === statsFocus);
+  });
+  $('stats-list').style.transform =
+    'translate3d(0,' + (-Math.max(0, statsFocus - 5) * 92) + 'px,0)';
+}
+function backupData() {
+  return { v: 1, fav: getFavs(), later: getLater(), cw: getCW(),
+           watched: getWatched(), stats: getStats(),
+           pref: storeGet('aw_pref', null), seen: storeGet('aw_seen_fav', {}) };
+}
+function exportBackup() {
+  var code = btoa(unescape(encodeURIComponent(JSON.stringify(backupData()))));
+  var el = $('backup-code');
+  el.textContent = code;
+  el.classList.remove('hidden');
+  setStatus('انسخ الكود ده واحتفظ بيه (' + code.length + ' حرف)');
+}
+function importBackup(code) {
+  try {
+    var data = JSON.parse(decodeURIComponent(escape(atob(code.replace(/\s/g, '')))));
+    if (!data || data.v !== 1) throw new Error('bad');
+    storeSet('aw_fav', data.fav || []);
+    storeSet('aw_later', data.later || []);
+    storeSet('aw_cw', data.cw || []);
+    storeSet('aw_watched', data.watched || {});
+    storeSet('aw_stats', data.stats || { seconds: 0, episodes: 0, genres: {} });
+    if (data.pref) storeSet('aw_pref', data.pref);
+    storeSet('aw_seen_fav', data.seen || {});
+    setStatus('تم الاستيراد بنجاح');
+    openStats();
+  } catch (e) {
+    setStatus('كود الاستيراد غير صحيح');
+  }
+}
+/* PIN pad overlay */
+var pinState = { mode: '', value: '', focus: 4, onOk: null };
+var PIN_KEYS = ['1','2','3','4','5','6','7','8','9','حذف','0','تأكيد'];
+function openPin(mode, onOk) {
+  pinState = { mode: mode, value: '', focus: 4, onOk: onOk };
+  $('pin-title').textContent = mode === 'set'
+    ? 'اختر رقمًا سريًا (٤ أرقام على الأقل)' : 'أدخل الرقم السري';
+  var pad = $('pin-pad');
+  pad.innerHTML = '';
+  pinState.els = PIN_KEYS.map(function (k) {
+    var el = document.createElement('div');
+    el.className = 'pin-key';
+    el.textContent = k;
+    pad.appendChild(el);
+    return el;
+  });
+  $('pin-overlay').classList.remove('hidden');
+  applyPinFocus();
+}
+function applyPinFocus() {
+  pinState.els.forEach(function (el, i) {
+    el.classList.toggle('focused', i === pinState.focus);
+  });
+  $('pin-dots').textContent = pinState.value.replace(/./g, '●');
+}
+function closePin() { $('pin-overlay').classList.add('hidden'); }
+function pinVisible() { return !$('pin-overlay').classList.contains('hidden'); }
+function pressPin() {
+  var k = PIN_KEYS[pinState.focus];
+  if (k === 'حذف') pinState.value = pinState.value.slice(0, -1);
+  else if (k === 'تأكيد') {
+    if (pinState.mode === 'set') {
+      if (pinState.value.length < 4) { $('pin-title').textContent = '٤ أرقام على الأقل'; return; }
+      var cb = pinState.onOk, val = pinState.value;
+      closePin(); cb(val);
+    } else {
+      if (pinHash(pinState.value) === getKids().pin) {
+        var cb2 = pinState.onOk;
+        closePin(); cb2();
+      } else {
+        pinState.value = '';
+        $('pin-title').textContent = 'رقم سري خاطئ، حاول تاني';
+      }
+    }
+    return;
+  } else if (pinState.value.length < 8) pinState.value += k;
+  applyPinFocus();
+}
+/* Import code keyboard (base64 alphabet) */
+var importState = { value: '', focus: 0, els: [] };
+var IMP_KEYS = ('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=')
+  .split('').concat(['حذف', 'مسح', 'استيراد', 'إلغاء']);
+function openImport() {
+  importState = { value: '', focus: 0, els: [] };
+  var pad = $('import-pad');
+  pad.innerHTML = '';
+  importState.els = IMP_KEYS.map(function (k) {
+    var el = document.createElement('div');
+    el.className = 'imp-key';
+    el.textContent = k;
+    pad.appendChild(el);
+    return el;
+  });
+  $('import-overlay').classList.remove('hidden');
+  applyImportFocus();
+}
+function applyImportFocus() {
+  importState.els.forEach(function (el, i) {
+    el.classList.toggle('focused', i === importState.focus);
+  });
+  $('import-text').textContent = importState.value || '…';
+}
+function importVisible() { return !$('import-overlay').classList.contains('hidden'); }
+function pressImport() {
+  var k = IMP_KEYS[importState.focus];
+  if (k === 'حذف') importState.value = importState.value.slice(0, -1);
+  else if (k === 'مسح') importState.value = '';
+  else if (k === 'إلغاء') { $('import-overlay').classList.add('hidden'); return; }
+  else if (k === 'استيراد') {
+    var code = importState.value;
+    $('import-overlay').classList.add('hidden');
+    importBackup(code);
+    return;
+  } else importState.value += k;
+  applyImportFocus();
 }
 
 /* ---------- remote keys ---------- */
@@ -1212,7 +1749,43 @@ function registerKeys() {
 }
 document.addEventListener('keydown', function (e) {
   var k = e.keyCode;
+  if ([KEY.LEFT, KEY.RIGHT, KEY.UP, KEY.DOWN, KEY.ENTER].indexOf(k) !== -1) navClick();
+  if (pinVisible()) {
+    if (k === KEY.BACK) closePin();
+    else if (k === KEY.LEFT) pinState.focus = Math.max(0, pinState.focus - 1);
+    else if (k === KEY.RIGHT) pinState.focus = Math.min(11, pinState.focus + 1);
+    else if (k === KEY.DOWN) pinState.focus = Math.min(11, pinState.focus + 3);
+    else if (k === KEY.UP) pinState.focus = Math.max(0, pinState.focus - 3);
+    else if (k === KEY.ENTER) pressPin();
+    applyPinFocus();
+    e.preventDefault();
+    return;
+  }
+  if (importVisible()) {
+    if (k === KEY.BACK) $('import-overlay').classList.add('hidden');
+    else if (k === KEY.LEFT) importState.focus = Math.max(0, importState.focus - 1);
+    else if (k === KEY.RIGHT) importState.focus = Math.min(IMP_KEYS.length - 1, importState.focus + 1);
+    else if (k === KEY.DOWN) importState.focus = Math.min(IMP_KEYS.length - 1, importState.focus + 10);
+    else if (k === KEY.UP) importState.focus = Math.max(0, importState.focus - 10);
+    else if (k === KEY.ENTER) pressImport();
+    applyImportFocus();
+    e.preventDefault();
+    return;
+  }
+  if (toastVisible() && (k === KEY.ENTER || k === KEY.BACK)) {
+    hideToast();
+    e.preventDefault();
+    return;
+  }
   if (view === 'player') {
+    if (player.autoShown >= 0) {
+      /* Any key during countdown cancels autoplay, then acts normally
+         only for Back (exit); other keys are consumed by the cancel. */
+      player.autoCancelledFor = String(player.ep && player.ep.id);
+      hideAutoplay();
+      playerFeedback('أُلغي التشغيل التلقائي');
+      if (k !== KEY.BACK) { e.preventDefault(); return; }
+    }
     if (k === KEY.BACK || k === KEY.STOP) { stopPlayer(); show('details'); }
     else if (k === KEY.GREEN) skipIntro();
     else if (k === KEY.CHUP) gotoEpisode(1);
@@ -1226,7 +1799,7 @@ document.addEventListener('keydown', function (e) {
     }
     else if (player.controlsFocus >= 0 && (k === KEY.LEFT || k === KEY.RIGHT)) {
       /* RTL: visual left = next button */
-      player.controlsFocus = Math.max(0, Math.min(2,
+      player.controlsFocus = Math.max(0, Math.min(PLAYER_BTNS.length - 1,
         player.controlsFocus + (k === KEY.LEFT ? 1 : -1)));
       applyPlayerControls(); playerUiShow();
     }
@@ -1248,6 +1821,7 @@ document.addEventListener('keydown', function (e) {
       else { show('home'); refreshHomeLocal(); }
     }
     else if (view === 'search') { show('home'); refreshHomeLocal(); }
+    else if (view === 'stats') { show('home'); refreshHomeLocal(); }
     else if (window.tizen && tizen.application) tizen.application.getCurrentApplication().exit();
     e.preventDefault();
     return;
@@ -1260,7 +1834,12 @@ document.addEventListener('keydown', function (e) {
     else if (k === KEY.UP) moveHome(0, -1);
     else if (k === KEY.RED) removeFocusedCW();
     else if (k === KEY.ENTER) {
-      if (focus.zone === 'searchBtn') { searchReturn = false; openSearch(); }
+      if (focus.zone === 'top') {
+        searchReturn = false;
+        if (topFocus === 0) openSearch();
+        else if (topFocus === 1) openRandom();
+        else openStats();
+      }
       else if (homeRows.length) {
         var item = focusedItem();
         searchReturn = false;
@@ -1285,7 +1864,8 @@ document.addEventListener('keydown', function (e) {
     else if (k === KEY.DOWN) moveSearch(0, 1);
     else if (k === KEY.UP) moveSearch(0, -1);
     else if (k === KEY.ENTER) {
-      if (search.zone === 'kb') pressKey(kbRows()[search.kbRow][search.kbCol]);
+      if (search.zone === 'filters') cycleFilter();
+      else if (search.zone === 'kb') pressKey(kbRows()[search.kbRow][search.kbCol]);
       else if (search.items.length) {
         searchReturn = true;
         openDetails(search.items[search.focus]);
@@ -1305,11 +1885,24 @@ document.addEventListener('keydown', function (e) {
     else if (k === KEY.RIGHT) moveEpisodes(-1, 0);
     else if (k === KEY.DOWN) moveEpisodes(0, 1);
     else if (k === KEY.UP) moveEpisodes(0, -1);
-    else if (k === KEY.ENTER && detailsZone === 'fav') {
-      toggleFav(currentAnime);
+    else if (k === KEY.RED && detailsZone === 'eps' && episodes.length) {
+      var ep = episodes[epFocus];
+      markWatched(currentAnime._id, ep.id, !isWatched(currentAnime._id, ep.id));
+      buildEpisodes();
+    }
+    else if (k === KEY.ENTER && detailsZone === 'actions') {
+      if (detailsAction === 0) toggleFav(currentAnime);
+      else toggleLater(currentAnime);
       refreshFavBtn();
     }
     else if (k === KEY.ENTER && episodes.length) openServers(episodes[epFocus]);
+  } else if (view === 'stats') {
+    if (k === KEY.DOWN) { statsFocus = Math.min(statsItems.length - 1, statsFocus + 1); applyStatsFocus(); }
+    else if (k === KEY.UP) { statsFocus = Math.max(0, statsFocus - 1); applyStatsFocus(); }
+    else if (k === KEY.ENTER && statsItems.length) {
+      statsItems[statsFocus].act();
+      if (view === 'stats' && !pinVisible() && !importVisible()) buildStatsItems();
+    }
   } else if (view === 'servers') {
     if (k === KEY.DOWN) { serverFocus = Math.min(servers.length - 1, serverFocus + 1); applyServerFocus(); }
     else if (k === KEY.UP) { serverFocus = Math.max(0, serverFocus - 1); applyServerFocus(); }
@@ -1352,7 +1945,11 @@ function buildHomeKeepFocus() {
 function refreshHomeLocal() {
   var cw = { title: 'استكمل المشاهدة', items: cwRowItems(), kind: 'cw', col: 0 };
   var fav = { title: 'المفضلة', items: getFavs(), kind: 'fav', col: 0 };
-  homeRows = homeRows.filter(function (r) { return r.kind !== 'cw' && r.kind !== 'fav'; });
+  var later = { title: 'المشاهدة لاحقًا', items: getLater(), kind: 'later', col: 0 };
+  homeRows = homeRows.filter(function (r) {
+    return r.kind !== 'cw' && r.kind !== 'fav' && r.kind !== 'later';
+  });
+  if (later.items.length) homeRows.unshift(later);
   if (fav.items.length) homeRows.unshift(fav);
   if (cw.items.length) homeRows.unshift(cw);
   buildHomeKeepFocus();

@@ -13,7 +13,7 @@
   <header id="topbar">
     <span id="logo">AnimeWitcher</span>
     <span id="status"></span>
-    <span id="search-btn">بحث</span>
+    <span id="stats-btn">إحصائياتي</span><span id="random-btn">🎲 فاجئني</span><span id="search-btn">بحث</span>
   </header>
 
   <section id="view-home" class="view">
@@ -33,6 +33,7 @@
 
   <section id="view-search" class="view hidden">
     <div id="search-box"><span id="search-query"></span><span id="search-caret">|</span><span id="search-placeholder">ابحث عن أنمي…</span></div>
+    <div id="search-filters"></div>
     <div id="search-main">
       <div id="keyboard"></div>
       <div id="search-results-wrap">
@@ -54,7 +55,7 @@
           <p id="details-story"></p>
         </div>
       </div>
-      <div id="fav-btn">أضف للمفضلة</div>
+      <div id="details-actions"><span id="fav-btn">أضف للمفضلة</span><span id="later-btn">المشاهدة لاحقًا</span></div>
       <h2 id="episodes-title">الحلقات</h2>
       <div id="episodes-viewport"><div id="episodes"></div></div>
       <div id="details-loading" class="msg hidden">جارٍ تحميل الحلقات…</div>
@@ -82,12 +83,31 @@
         <span class="pbtn" id="pbtn-prev">الحلقة السابقة</span>
         <span class="pbtn" id="pbtn-skip">تخطي المقدمة +٨٥ث</span>
         <span class="pbtn" id="pbtn-next">الحلقة التالية</span>
+        <span class="pbtn" id="pbtn-speed">السرعة 1x</span>
+        <span class="pbtn" id="pbtn-sub">الترجمة</span>
+        <span class="pbtn" id="pbtn-auto">تشغيل تلقائي: يعمل</span>
       </div>
-      <div id="player-hint">OK: تشغيل/إيقاف &nbsp;•&nbsp; ◀ ▶: تقديم/ترجيع ١٠ ثوانٍ &nbsp;•&nbsp; ▼: أزرار &nbsp;•&nbsp; أخضر: تخطي المقدمة &nbsp;•&nbsp; رجوع: خروج</div>
+      <div id="player-hint">OK: تشغيل/إيقاف &nbsp;•&nbsp; ◀ ▶: تقديم/ترجيع ١٠ ثوانٍ &nbsp;•&nbsp; ▼: أزرار &nbsp;•&nbsp; أخضر: تخطي المقدمة &nbsp;•&nbsp; ▼: سرعة/ترجمة/تشغيل تلقائي &nbsp;•&nbsp; رجوع: خروج</div>
     </div>
     <div id="player-feedback" class="hidden"></div>
+    <div id="autoplay-countdown" class="hidden"></div>
     <div id="player-msg" class="msg hidden"></div>
   </section>
+  <section id="view-stats" class="view hidden">
+    <h1 id="stats-title">إحصائياتي والإعدادات</h1>
+    <div id="stats-summary"></div>
+    <div id="stats-list-viewport"><div id="stats-list"></div></div>
+    <div id="backup-code" class="hidden"></div>
+  </section>
+  <div id="toast" class="hidden"></div>
+  <div id="pin-overlay" class="hidden">
+    <div id="pin-box"><div id="pin-title">أدخل الرقم السري</div>
+    <div id="pin-dots"></div><div id="pin-pad"></div></div>
+  </div>
+  <div id="import-overlay" class="hidden">
+    <div id="import-box"><div id="import-title">الصق كود الاستيراد باللوحة ثم اختر «استيراد»</div>
+    <div id="import-text"></div><div id="import-pad"></div></div>
+  </div>
 </div>
 <script src="js/app.js"></script>
 </body>
