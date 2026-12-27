@@ -29,23 +29,30 @@ function getFavs() { return storeGet('aw_fav', []); }
 function isFav(id) { return getFavs().some(function (f) { return String(f._id) === String(id); }); }
 function toggleFav(item) {
   var favs = getFavs();
-  if (isFav(item._id)) favs = favs.filter(function (f) { return String(f._id) !== String(item._id); });
+  var on = !isFav(item._id);
+  if (!on) favs = favs.filter(function (f) { return String(f._id) !== String(item._id); });
   else favs.unshift({ _id: item._id, name: titleOf(item), poster_uri: posterOf(item),
                       cover_uri: backdropOf(item), type: item.type || '',
-                      tags: item.tags || [] });
+                      tags: item.tags || [], updatedAt: Date.now() });
   storeSet('aw_fav', favs.slice(0, 100));
-  return isFav(item._id);
+  awTouch('fav', item._id, !on);
+  awPushFav(item, on);
+  return on;
 }
 
 function getLater() { return storeGet('aw_later', []); }
 function isLater(id) { return getLater().some(function (f) { return String(f._id) === String(id); }); }
 function toggleLater(item) {
   var list = getLater();
-  if (isLater(item._id)) list = list.filter(function (f) { return String(f._id) !== String(item._id); });
+  var on = !isLater(item._id);
+  if (!on) list = list.filter(function (f) { return String(f._id) !== String(item._id); });
   else list.unshift({ _id: item._id, name: titleOf(item), poster_uri: posterOf(item),
-                      cover_uri: backdropOf(item), type: item.type || '', tags: item.tags || [] });
+                      cover_uri: backdropOf(item), type: item.type || '', tags: item.tags || [],
+                      updatedAt: Date.now() });
   storeSet('aw_later', list.slice(0, 100));
-  return isLater(item._id);
+  awTouch('later', item._id, !on);
+  awPushLater(item, on);
+  return on;
 }
 /* Watched episodes: {animeId: [episodeId,...]} */
 function getWatched() { return storeGet('aw_watched', {}); }
@@ -65,6 +72,10 @@ function markWatched(animeId, epId, on) {
   }
   all[key] = list;
   storeSet('aw_watched', all);
+  if ((on && !had) || (!on && had)) {
+    awTouch('watched', animeId, false);
+    awPushWatched(animeId, epId, on);
+  }
   return on;
 }
 function getStats() { return storeGet('aw_stats', { seconds: 0, episodes: 0, genres: {} }); }
@@ -1717,6 +1728,8 @@ function saveProgress() {
       updatedAt: Date.now() });
   }
   storeSet('aw_cw', list.slice(0, 30));
+  if (ratio >= 0.95) { awTouch('cw', currentAnime._id, true); awPushRemoveCW(currentAnime._id); }
+  else if (ratio > 0.02) { awTouch('cw', currentAnime._id, false); awPushProgressSoon(); }
 }
 function playServer(server, ep, noFallback) {
   serverProbeGen++;  /* stop pending server probes; playback owns bandwidth */
@@ -2080,6 +2093,22 @@ function openStats() {
 function buildStatsItems() {
   var kids = getKids();
   statsItems = [
+    { label: !awConfigured() ? 'حساب AnimeWitcher: المزامنة غير مفعلة في هذه النسخة'
+        : awSignedIn()
+          ? 'حساب AnimeWitcher: ' + (awSession.userName || awSession.email) +
+            (awLastSyncAt ? ' • آخر مزامنة ' + new Date(awLastSyncAt).toLocaleTimeString('ar-EG') : '')
+          : 'تسجيل الدخول بحساب AnimeWitcher للمزامنة',
+      act: function () { if (!awSignedIn()) openLogin(); } }
+  ];
+  if (awSignedIn()) {
+    statsItems.push(
+      { label: 'مزامنة الآن', act: function () {
+          awSyncAll(true).then(function () { if (view === 'stats') buildStatsItems(); });
+        } },
+      { label: 'تسجيل الخروج', act: function () { awSignOut(); } }
+    );
+  }
+  statsItems = statsItems.concat([
     { label: 'صوت التنقل: ' + (setting('sound', true) ? 'يعمل' : 'متوقف'),
       act: function () { setSetting('sound', !setting('sound', true)); } },
     { label: 'التشغيل التلقائي للحلقة التالية: ' + (setting('autoplay', true) ? 'يعمل' : 'متوقف'),
@@ -2113,7 +2142,7 @@ function buildStatsItems() {
         var k = getKids(); k.pin = pinHash(pin); storeSet('aw_kids', k);
         kidsUnlocked = true; buildStatsItems();
       }); } }
-  ];
+  ]);
   if (kids.pin) {
     statsItems.push({ label: kidsUnlocked ? 'قفل وضع الأطفال الآن' : 'فتح القفل بالرقم السري',
       act: function () {
@@ -2277,6 +2306,699 @@ function pressImport() {
   applyImportFocus();
 }
 
+/* ---------- account sync (official AnimeWitcher account) ----------
+   Firebase Auth REST + Firestore REST, same data model as Flutter app:
+   users/{documentId}/fav_anime/{animeId}, user_anime/{animeId}
+   (type 'pin' = plan-to-watch), continue_watching/{animeId},
+   episodes_watched/{animeId} (+ stop_times/{episodeId}), last_watched.
+   documentId is resolved by querying users where uid == auth uid
+   (legacy profiles may not use uid as document id).
+   The Firebase API key is a client identifier injected at build time by
+   the workflow from the ANIMEWITCHER_FIREBASE_API_KEY secret; it is never
+   committed. Unreplaced placeholder = sync unavailable message. */
+var AW_FIREBASE_API_KEY = '__AW_FIREBASE_API_KEY__';
+function awConfigured() {
+  return AW_FIREBASE_API_KEY && AW_FIREBASE_API_KEY.indexOf('__AW_') !== 0;
+}
+var awSession = storeGet('aw_session', null);
+var awSyncBusy = false, awSyncQueued = false, awLastSyncAt = 0;
+function awSignedIn() { return !!(awSession && awSession.refreshToken); }
+function awSaveSession() {
+  if (awSession) storeSet('aw_session', awSession);
+  else try { localStorage.removeItem('aw_session'); } catch (e) {}
+  awRefreshIndicator();
+}
+function awRefreshIndicator() {
+  var el = $('account-status');
+  if (!el) return;
+  if (!awConfigured()) { el.textContent = ''; return; }
+  if (!awSignedIn()) { el.textContent = '👤 غير مسجل'; return; }
+  el.textContent = '👤 ' + (awSession.userName || awSession.email || 'مسجل') +
+    (awSyncBusy ? ' • مزامنة…' : ' • ✓ متزامن');
+}
+function awMeta() { return storeGet('aw_sync_meta', { fav: {}, later: {}, cw: {}, watched: {} }); }
+function awMetaSet(kind, id, patch) {
+  var m = awMeta();
+  m[kind] = m[kind] || {};
+  var cur = m[kind][String(id)] || {};
+  Object.keys(patch).forEach(function (k) { cur[k] = patch[k]; });
+  m[kind][String(id)] = cur;
+  storeSet('aw_sync_meta', m);
+  return cur;
+}
+function awTouch(kind, id, deleted) {
+  awMetaSet(kind, id, { u: Date.now(), deleted: !!deleted });
+}
+/* Conflict rule mirrors Flutter resolveAnimeWitcherSyncConflict:
+   acknowledged + unchanged local -> remote wins (incl. remote deletion);
+   otherwise newer timestamp wins; other account's data never uploads. */
+function awResolve(localU, remoteU, meta, remoteExists) {
+  var uid = awSession && awSession.uid;
+  if (meta && meta.uid && uid && meta.uid !== uid)
+    return remoteExists ? 'remote' : 'deleteLocal';
+  var acked = meta && meta.uid === uid && meta.s > 0 && localU <= meta.s;
+  if (remoteExists) {
+    if (acked) return 'remote';
+    return (localU > 0 && localU > remoteU) ? 'upload' : 'remote';
+  }
+  if (acked) return 'deleteLocal';
+  return 'upload';
+}
+function awAuthError(code) {
+  var map = {
+    INVALID_LOGIN_CREDENTIALS: 'البريد أو كلمة السر غير صحيحة',
+    INVALID_PASSWORD: 'البريد أو كلمة السر غير صحيحة',
+    EMAIL_NOT_FOUND: 'البريد أو كلمة السر غير صحيحة',
+    INVALID_EMAIL: 'أدخل بريدًا إلكترونيًا صحيحًا',
+    USER_DISABLED: 'هذا الحساب موقوف',
+    TOO_MANY_ATTEMPTS_TRY_LATER: 'محاولات كثيرة، حاول بعد قليل',
+    TOKEN_EXPIRED: 'انتهت الجلسة، سجل الدخول من جديد',
+    INVALID_REFRESH_TOKEN: 'انتهت الجلسة، سجل الدخول من جديد',
+    USER_NOT_FOUND: 'انتهت الجلسة، سجل الدخول من جديد'
+  };
+  return map[code] || 'تعذر الاتصال بخادم الحساب';
+}
+function awIdentity(path, data) {
+  return fetch('https://identitytoolkit.googleapis.com/v1' + path +
+               '?key=' + encodeURIComponent(AW_FIREBASE_API_KEY), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) {
+      if (!r.ok) {
+        var code = String((j.error && j.error.message) || '').split(':')[0];
+        throw new Error(awAuthError(code));
+      }
+      return j;
+    });
+  });
+}
+function awRefreshToken() {
+  if (!awSignedIn()) return Promise.reject(new Error('غير مسجل'));
+  if (awSession.idToken && awSession.expiresAt > Date.now() + 60000)
+    return Promise.resolve(awSession.idToken);
+  var body = 'grant_type=refresh_token&refresh_token=' +
+             encodeURIComponent(awSession.refreshToken);
+  return fetch('https://securetoken.googleapis.com/v1/token?key=' +
+               encodeURIComponent(AW_FIREBASE_API_KEY), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) {
+      if (!r.ok || !j.id_token) {
+        var code = String((j.error && j.error.message) || '').split(':')[0];
+        throw new Error(awAuthError(code));
+      }
+      awSession.idToken = j.id_token;
+      awSession.refreshToken = j.refresh_token || awSession.refreshToken;
+      awSession.uid = j.user_id || awSession.uid;
+      awSession.expiresAt = Date.now() + (parseInt(j.expires_in, 10) || 3600) * 1000;
+      awSaveSession();
+      return awSession.idToken;
+    });
+  });
+}
+/* Firestore typed-value encode (decode reuses fsValue/fsFields/docHit). */
+function fsEncode(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number')
+    return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(fsEncode) } };
+  if (typeof v === 'object') {
+    var f = {};
+    Object.keys(v).forEach(function (k) { if (v[k] !== undefined) f[k] = fsEncode(v[k]); });
+    return { mapValue: { fields: f } };
+  }
+  return { stringValue: String(v) };
+}
+function fsEncodeFields(obj) {
+  var f = {};
+  Object.keys(obj).forEach(function (k) { if (obj[k] !== undefined) f[k] = fsEncode(obj[k]); });
+  return f;
+}
+function awFsFetch(url, opts) {
+  return awRefreshToken().then(function (token) {
+    opts = opts || {};
+    opts.headers = opts.headers || {};
+    opts.headers.Authorization = 'Bearer ' + token;
+    if (opts.body) opts.headers['Content-Type'] = 'application/json';
+    return fetch(url, opts).then(function (r) {
+      if (r.status === 404) return null;
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error('خطأ مزامنة (' + r.status + ')');
+        return j;
+      });
+    });
+  });
+}
+function awListDocs(collectionPath) {
+  var out = [];
+  function page(token) {
+    var url = FS + '/' + collectionPath + '?pageSize=100' +
+              (token ? '&pageToken=' + encodeURIComponent(token) : '');
+    return awFsFetch(url).then(function (j) {
+      if (!j) return out;
+      (j.documents || []).forEach(function (d) { out.push(docHit(d)); });
+      return j.nextPageToken ? page(j.nextPageToken) : out;
+    });
+  }
+  return page(null);
+}
+function awCommit(writes) {
+  var base = FS.replace(/\/documents$/, '');
+  return awFsFetch(base + '/documents:commit', {
+    method: 'POST', body: JSON.stringify({ writes: writes })
+  });
+}
+function awDocName(path) {
+  return 'projects/' + PROJECT + '/databases/(default)/documents/' + path;
+}
+/* Merge-set fields + server timestamp field, like Flutter
+   setDocumentWithServerTimestamps (updateMask = ordinary fields). */
+function awSetDoc(path, fields, tsField) {
+  var write = {
+    update: { name: awDocName(path), fields: fsEncodeFields(fields) },
+    updateMask: { fieldPaths: Object.keys(fields) }
+  };
+  if (tsField) write.updateTransforms =
+    [{ fieldPath: tsField, setToServerValue: 'REQUEST_TIME' }];
+  return awCommit([write]);
+}
+function awDeleteDoc(path) {
+  return awFsFetch(FS + '/' + path, { method: 'DELETE' });
+}
+function awArrayTransform(path, field, value, append, baseFields) {
+  var transform = { fieldPath: field };
+  if (append) transform.appendMissingElements = { values: [fsEncode(value)] };
+  else transform.removeAllFromArray = { values: [fsEncode(value)] };
+  var write;
+  if (baseFields) {
+    write = {
+      update: { name: awDocName(path), fields: fsEncodeFields(baseFields) },
+      updateMask: { fieldPaths: Object.keys(baseFields) },
+      updateTransforms: [transform]
+    };
+  } else {
+    write = { transform: { document: awDocName(path), fieldTransforms: [transform] } };
+  }
+  return awCommit([write]);
+}
+function awUserRoot() { return 'users/' + awSession.documentId; }
+function awCompactItem(item) {
+  return {
+    title: titleOf(item),
+    url: 'https://animewitcher.com/watch/' + encodeURIComponent(item._id),
+    posterUrl: posterOf(item) || '',
+    bannerUrl: backdropOf(item) || '',
+    description: String(item.story || '').replace(/<[^>]+>/g, ''),
+    type: 'anime',
+    catalogType: item.type || '',
+    provider: 'animewitcher',
+    status: 'unknown',
+    year: (String((item.details || {}).year || item.year || '').match(/(19|20)\d\d/) || [null])[0]
+      ? parseInt(String((item.details || {}).year || item.year).match(/(19|20)\d\d/)[0], 10) : null,
+    isDubbed: false,
+    score: parseFloat((item.details || {}).mal_mean) || null
+  };
+}
+function awItemFromRemote(doc, animeId) {
+  var c = doc.animewitcher_item || {};
+  return {
+    _id: animeId,
+    name: c.title || doc.name || doc.anime_name || animeId,
+    poster_uri: c.posterUrl || doc.image || doc.poster || '',
+    cover_uri: c.bannerUrl || doc.banner || '',
+    type: c.catalogType || doc.anime_type || doc.type || '',
+    story: c.description || '',
+    tags: doc.tags || []
+  };
+}
+function awTs(v) {
+  if (!v) return 0;
+  var t = Date.parse(v);
+  return isNaN(t) ? 0 : t;
+}
+function awAck(kind, id) {
+  awMetaSet(kind, id, { uid: awSession.uid, s: Date.now() });
+}
+/* ---- push single changes (fire-and-forget with status) ---- */
+function awPushFav(item, on) {
+  if (!awSignedIn() || !awConfigured()) return;
+  var path = awUserRoot() + '/fav_anime/' + item._id;
+  var op = on ? awSetDoc(path, {
+    anime_doc_id: 'anime_list/' + item._id,
+    views: 0,
+    name: titleOf(item),
+    image: posterOf(item) || '',
+    type: item.type || 'TV',
+    anime_type: item.type || 'TV',
+    animewitcher_item: awCompactItem(item)
+  }, 'date') : awDeleteDoc(path);
+  op.then(function () { awAck('fav', item._id); awRefreshIndicator(); })
+    .catch(function () { setStatus('تعذر مزامنة المفضلة، ستُعاد المحاولة'); });
+}
+function awPushLater(item, on) {
+  if (!awSignedIn() || !awConfigured()) return;
+  var path = awUserRoot() + '/user_anime/' + item._id;
+  var op;
+  if (on) {
+    op = awSetDoc(path, {
+      doc_ref: 'anime_list/' + item._id,
+      type: 'pin',
+      views: 0,
+      name: titleOf(item),
+      image: posterOf(item) || '',
+      anime_type: item.type || 'TV',
+      animewitcher_item: awCompactItem(item)
+    }, 'date');
+  } else {
+    /* Only delete when remote category is plan-to-watch; never wipe a
+       watching/completed category set from the phone. */
+    op = awFsFetch(FS + '/' + path).then(function (j) {
+      if (!j) return null;
+      var f = fsFields(j.fields);
+      if (f.type === 'pin' || f.type === 'pinned') return awDeleteDoc(path);
+      return null;
+    });
+  }
+  op.then(function () { awAck('later', item._id); awRefreshIndicator(); })
+    .catch(function () { setStatus('تعذر مزامنة المشاهدة لاحقًا'); });
+}
+var awProgressTimer = null;
+function awPushProgressSoon() {
+  if (!awSignedIn() || !awConfigured()) return;
+  clearTimeout(awProgressTimer);
+  awProgressTimer = setTimeout(awPushProgress, 15000);
+}
+function awPushProgress() {
+  if (!awSignedIn() || !currentAnime || !player.ep || !player.duration) return;
+  var animeId = String(currentAnime._id), epId = String(player.ep.id);
+  var ratio = player.position / player.duration;
+  var cloudPos = Math.max(0, player.position - 2000);
+  var writes = [
+    { update: { name: awDocName(awUserRoot() + '/episodes_watched/' + animeId +
+                                 '/stop_times/' + epId),
+                fields: fsEncodeFields({ stop_time: cloudPos }) },
+      updateMask: { fieldPaths: ['stop_time'] } },
+    { update: { name: awDocName(awUserRoot() + '/continue_watching/' + animeId),
+                fields: fsEncodeFields({
+                  episode_id: epId,
+                  episode_name: player.ep.label || '',
+                  episode_metadata_key: JSON.stringify([epId, player.ep.label || '', 0]),
+                  episode_title: '',
+                  episode_server_name: '',
+                  episode_number_raw: '',
+                  anime_name: titleOf(currentAnime),
+                  anime_type: 'anime',
+                  anime_id: animeId,
+                  poster: posterOf(currentAnime) || '',
+                  progress: Math.round(ratio * 100),
+                  position: player.position,
+                  duration: player.duration,
+                  main_url: 'https://animewitcher.com/watch/' + encodeURIComponent(animeId),
+                  episode_url: encodeURIComponent(animeId) + '|' + encodeURIComponent(epId),
+                  episode_number: 0,
+                  banner: backdropOf(currentAnime) || '',
+                  provider: 'animewitcher',
+                  animewitcher_item: awCompactItem(currentAnime)
+                }) },
+      updateMask: { fieldPaths: ['episode_id','episode_name','episode_metadata_key',
+        'episode_title','episode_server_name','episode_number_raw','anime_name',
+        'anime_type','anime_id','poster','progress','position','duration',
+        'main_url','episode_url','episode_number','banner','provider',
+        'animewitcher_item'] },
+      updateTransforms: [{ fieldPath: 'date_updated', setToServerValue: 'REQUEST_TIME' }] },
+    { update: { name: awDocName(awUserRoot() + '/last_watched/' + animeId),
+                fields: fsEncodeFields({ anime_id: animeId }) },
+      updateMask: { fieldPaths: ['anime_id'] },
+      updateTransforms: [{ fieldPath: 'date', setToServerValue: 'REQUEST_TIME' }] }
+  ];
+  awCommit(writes)
+    .then(function () { awAck('cw', animeId); awRefreshIndicator(); })
+    .catch(function () { setStatus('تعذر مزامنة التقدم'); });
+}
+function awPushWatched(animeId, epId, on) {
+  if (!awSignedIn() || !awConfigured()) return;
+  var path = awUserRoot() + '/episodes_watched/' + animeId;
+  var op = on
+    ? awArrayTransform(path, 'episodes_watched', String(epId), true,
+        { user_id: awSession.documentId, type: 'anime',
+          last_episode_watched_id: String(epId) })
+    : awArrayTransform(path, 'episodes_watched', String(epId), false, null);
+  op.then(function () { awAck('watched', animeId); })
+    .catch(function () { setStatus('تعذر مزامنة الحلقات المشاهدة'); });
+}
+function awPushRemoveCW(animeId) {
+  if (!awSignedIn() || !awConfigured()) return;
+  awDeleteDoc(awUserRoot() + '/continue_watching/' + animeId)
+    .then(function () { awAck('cw', animeId); })
+    .catch(function () {});
+}
+/* ---- full pull/merge ---- */
+function awSyncAll(manual) {
+  if (!awSignedIn() || !awConfigured()) return Promise.resolve(false);
+  if (awSyncBusy) { awSyncQueued = true; return Promise.resolve(false); }
+  awSyncBusy = true;
+  awRefreshIndicator();
+  if (manual) setStatus('جارٍ المزامنة…');
+  return awRefreshToken()
+    .then(function () { return Promise.all([
+      awListDocs(awUserRoot() + '/fav_anime'),
+      awListDocs(awUserRoot() + '/user_anime'),
+      awListDocs(awUserRoot() + '/continue_watching'),
+      awListDocs(awUserRoot() + '/episodes_watched')
+    ]); })
+    .then(function (res) {
+      awMergeLibrary(res[0], res[1]);
+      awMergeCW(res[2]);
+      awMergeWatched(res[3]);
+      awLastSyncAt = Date.now();
+      if (view === 'home') refreshHomeLocal();
+      if (manual) setStatus('تمت المزامنة ✓');
+      return true;
+    })
+    .catch(function (e) {
+      setStatus('تعذرت المزامنة: ' + e.message);
+      return false;
+    })
+    .then(function (ok) {
+      awSyncBusy = false;
+      awRefreshIndicator();
+      if (awSyncQueued) { awSyncQueued = false; return awSyncAll(false); }
+      return ok;
+    });
+}
+function awRemoteAnimeId(doc, fav) {
+  var ref = fav ? (doc.anime_doc_id || doc.doc_ref) : doc.doc_ref;
+  if (typeof ref === 'string' && ref.indexOf('/') !== -1)
+    return decodeURIComponent(ref.split('/').pop());
+  if (doc.anime_id) return String(doc.anime_id);
+  return doc._id;
+}
+function awMergeLibrary(favDocs, listDocs) {
+  var meta = awMeta();
+  /* favorites */
+  var remoteFav = {};
+  favDocs.forEach(function (d) {
+    var id = awRemoteAnimeId(d, true);
+    if (id) remoteFav[String(id)] = d;
+  });
+  var favs = getFavs(), favById = {};
+  favs.forEach(function (f) { favById[String(f._id)] = f; });
+  Object.keys(remoteFav).forEach(function (id) {
+    var d = remoteFav[id], m = (meta.fav || {})[id];
+    var local = favById[id];
+    var localU = local ? (local.updatedAt || (m && m.u) || 0) : ((m && m.deleted) ? m.u : 0);
+    var res = awResolve(localU, awTs(d.date), m, true);
+    if (res === 'upload') {
+      if (local) awPushFav(local, true);
+      else awPushFav(awItemFromRemote(d, id), false);
+    } else if (!local) {
+      favs.push(awItemFromRemote(d, id));
+      favById[id] = favs[favs.length - 1];
+      awAck('fav', id);
+    } else awAck('fav', id);
+  });
+  favs = favs.filter(function (f) {
+    var id = String(f._id);
+    if (remoteFav[id]) return true;
+    var m = (meta.fav || {})[id];
+    var res = awResolve(f.updatedAt || (m && m.u) || 0, 0, m, false);
+    if (res === 'deleteLocal') return false;
+    awPushFav(f, true);
+    return true;
+  });
+  storeSet('aw_fav', favs.slice(0, 100));
+  /* watch later = user_anime type pin */
+  var remoteLater = {};
+  listDocs.forEach(function (d) {
+    if (d.type === 'pin' || d.type === 'pinned') {
+      var id = awRemoteAnimeId(d, false);
+      if (id) remoteLater[String(id)] = d;
+    }
+  });
+  var later = getLater(), laterById = {};
+  later.forEach(function (f) { laterById[String(f._id)] = f; });
+  Object.keys(remoteLater).forEach(function (id) {
+    var d = remoteLater[id], m = (meta.later || {})[id];
+    var local = laterById[id];
+    var localU = local ? (local.updatedAt || (m && m.u) || 0) : ((m && m.deleted) ? m.u : 0);
+    var res = awResolve(localU, awTs(d.date), m, true);
+    if (res === 'upload') {
+      if (local) awPushLater(local, true);
+      else awPushLater(awItemFromRemote(d, id), false);
+    } else if (!local) {
+      later.push(awItemFromRemote(d, id));
+      laterById[id] = later[later.length - 1];
+      awAck('later', id);
+    } else awAck('later', id);
+  });
+  later = later.filter(function (f) {
+    var id = String(f._id);
+    if (remoteLater[id]) return true;
+    var m = (meta.later || {})[id];
+    var res = awResolve(f.updatedAt || (m && m.u) || 0, 0, m, false);
+    if (res === 'deleteLocal') return false;
+    awPushLater(f, true);
+    return true;
+  });
+  storeSet('aw_later', later.slice(0, 100));
+}
+function awMergeCW(docs) {
+  var meta = awMeta();
+  var remote = {};
+  docs.forEach(function (d) {
+    var id = String(d.anime_id || d._id);
+    if (id) remote[id] = d;
+  });
+  var list = getCW(), byId = {};
+  list.forEach(function (e) { byId[String(e.animeId)] = e; });
+  Object.keys(remote).forEach(function (id) {
+    var d = remote[id], m = (meta.cw || {})[id], local = byId[id];
+    var localU = local ? (local.updatedAt || 0) : ((m && m.deleted) ? m.u : 0);
+    var res = awResolve(localU, awTs(d.date_updated), m, true);
+    if (res === 'upload') {
+      if (!local) awPushRemoveCW(id);
+      return; /* local newer: next progress push uploads it */
+    }
+    var pos = d.position || 0, dur = d.duration || 0;
+    if (!pos && dur && d.progress) pos = Math.round(dur * d.progress / 100);
+    if (!d.episode_id || (dur && pos / dur >= 0.95)) {
+      if (local) list = list.filter(function (e) { return String(e.animeId) !== id; });
+      awAck('cw', id);
+      return;
+    }
+    var entry = {
+      animeId: id,
+      title: d.anime_name || (d.animewitcher_item || {}).title || id,
+      poster: d.poster || (d.animewitcher_item || {}).posterUrl || '',
+      cover: d.banner || (d.animewitcher_item || {}).bannerUrl || '',
+      episodeId: String(d.episode_id),
+      episodeName: d.episode_name || '',
+      position: pos, duration: dur,
+      updatedAt: awTs(d.date_updated) || Date.now()
+    };
+    if (local) list[list.indexOf(local)] = entry;
+    else list.push(entry);
+    byId[id] = entry;
+    awAck('cw', id);
+  });
+  list = list.filter(function (e) {
+    var id = String(e.animeId);
+    if (remote[id]) return true;
+    var m = (meta.cw || {})[id];
+    return awResolve(e.updatedAt || 0, 0, m, false) !== 'deleteLocal';
+  });
+  list.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+  storeSet('aw_cw', list.slice(0, 30));
+}
+function awMergeWatched(docs) {
+  var all = getWatched();
+  docs.forEach(function (d) {
+    var id = String(d._id);
+    var remoteIds = (d.episodes_watched || []).map(String);
+    var localIds = (all[id] || []).map(String);
+    var union = localIds.slice();
+    remoteIds.forEach(function (x) { if (union.indexOf(x) === -1) union.push(x); });
+    all[id] = union;
+    /* push local-only ids up (union merge, appendMissingElements) */
+    localIds.forEach(function (x) {
+      if (remoteIds.indexOf(x) === -1) awPushWatched(id, x, true);
+    });
+    awAck('watched', id);
+  });
+  storeSet('aw_watched', all);
+}
+/* ---- sign in / out ---- */
+function awResolveProfile() {
+  return awFsFetch(FS + ':runQuery', {
+    method: 'POST',
+    body: JSON.stringify({ structuredQuery: {
+      from: [{ collectionId: 'users' }],
+      where: { fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL',
+                              value: { stringValue: awSession.uid } } },
+      limit: 2
+    } })
+  }).then(function (rows) {
+    var docs = (rows || []).filter(function (r) { return r.document; })
+      .map(function (r) { return docHit(r.document); });
+    if (docs.length) {
+      if (docs[0].banned === true) throw new Error('هذا الحساب موقوف');
+      awSession.documentId = docs[0]._id;
+      awSession.userName = docs[0].user_name || awSession.userName || '';
+      awSaveSession();
+      return null;
+    }
+    /* No profile yet: create users/{uid} like the Flutter app. */
+    awSession.documentId = awSession.uid;
+    return awSetDoc(awUserRoot(), {
+      uid: awSession.uid,
+      email: awSession.email || '',
+      user_name: awSession.userName || (awSession.email || '').split('@')[0]
+    }, 'registration_date').then(function () { awSaveSession(); });
+  });
+}
+function awSignIn(email, password) {
+  if (!awConfigured())
+    return Promise.reject(new Error('المزامنة غير مفعلة في هذه النسخة'));
+  return awIdentity('/accounts:signInWithPassword', {
+    email: email.trim(), password: password, returnSecureToken: true
+  }).then(function (j) {
+    awSession = {
+      uid: j.localId, email: j.email || email.trim(),
+      displayName: j.displayName || '', userName: '',
+      idToken: j.idToken, refreshToken: j.refreshToken,
+      expiresAt: Date.now() + (parseInt(j.expiresIn, 10) || 3600) * 1000,
+      documentId: ''
+    };
+    return awIdentity('/accounts:lookup', { idToken: j.idToken });
+  }).then(function (j) {
+    var user = (j.users || [])[0] || {};
+    if (user.emailVerified !== true) {
+      awSession = null; awSaveSession();
+      throw new Error('البريد غير مؤكد بعد، أكده من التطبيق أولًا');
+    }
+    awSession.userName = user.displayName || '';
+    return awResolveProfile();
+  }).then(function () {
+    awSaveSession();
+    return awSyncAll(false);
+  });
+}
+function awSignOut() {
+  awSession = null;
+  awSaveSession();
+  setStatus('تم تسجيل الخروج، البيانات المحلية كما هي');
+}
+/* ---- login overlay (on-screen EN keyboard, D-pad) ---- */
+var loginState = { field: 0, email: '', password: '', row: 0, col: 0, busy: false, els: [] };
+var LOGIN_ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm@._-'];
+var LOGIN_ACTIONS = ['حذف', 'مسح', 'الخانة التالية', 'تسجيل الدخول', 'إلغاء'];
+function loginVisible() { return !$('login-overlay').classList.contains('hidden'); }
+function openLogin() {
+  if (!awConfigured()) {
+    showToast('المزامنة غير مفعلة في هذه النسخة بعد');
+    return;
+  }
+  loginState = { field: 0, email: (awSession && awSession.email) || '',
+                 password: '', row: 0, col: 0, busy: false, els: [] };
+  var pad = $('login-pad');
+  pad.innerHTML = '';
+  loginState.els = LOGIN_ROWS.map(function (rowStr) {
+    var rowEl = document.createElement('div');
+    rowEl.className = 'login-row';
+    var els = rowStr.split('').map(function (k) {
+      var el = document.createElement('div');
+      el.className = 'imp-key';
+      el.textContent = k;
+      rowEl.appendChild(el);
+      return el;
+    });
+    pad.appendChild(rowEl);
+    return els;
+  });
+  var actRow = document.createElement('div');
+  actRow.className = 'login-row';
+  loginState.els.push(LOGIN_ACTIONS.map(function (k) {
+    var el = document.createElement('div');
+    el.className = 'imp-key wide';
+    el.textContent = k;
+    actRow.appendChild(el);
+    return el;
+  }));
+  pad.appendChild(actRow);
+  $('login-overlay').classList.remove('hidden');
+  applyLoginFocus();
+}
+function closeLogin() { $('login-overlay').classList.add('hidden'); }
+function applyLoginFocus() {
+  $('login-email').textContent = loginState.email || 'البريد الإلكتروني';
+  $('login-email').classList.toggle('focused', loginState.field === 0);
+  $('login-password').textContent =
+    loginState.password ? loginState.password.replace(/./g, '●') : 'كلمة السر';
+  $('login-password').classList.toggle('focused', loginState.field === 1);
+  loginState.els.forEach(function (rowEls, ri) {
+    rowEls.forEach(function (el, ci) {
+      el.classList.toggle('focused', ri === loginState.row && ci === loginState.col);
+    });
+  });
+}
+function loginKeyRows() {
+  return LOGIN_ROWS.map(function (r) { return r.split(''); }).concat([LOGIN_ACTIONS]);
+}
+function pressLogin() {
+  if (loginState.busy) return;
+  var k = loginKeyRows()[loginState.row][loginState.col];
+  var target = loginState.field === 0 ? 'email' : 'password';
+  if (k === 'الخانة التالية') { loginState.field = loginState.field === 0 ? 1 : 0; }
+  else if (k === 'حذف') loginState[target] = loginState[target].slice(0, -1);
+  else if (k === 'مسح') loginState[target] = '';
+  else if (k === 'إلغاء') { closeLogin(); return; }
+  else if (k === 'تسجيل الدخول') {
+    if (!loginState.email || !loginState.password) {
+      $('login-msg').textContent = 'أدخل البريد وكلمة السر';
+      return;
+    }
+    loginState.busy = true;
+    $('login-msg').textContent = 'جارٍ تسجيل الدخول…';
+    awSignIn(loginState.email, loginState.password).then(function () {
+      loginState.busy = false;
+      closeLogin();
+      showToast('✓ تم تسجيل الدخول والمزامنة');
+      if (view === 'stats') buildStatsItems();
+      if (view === 'home') refreshHomeLocal();
+    }).catch(function (e) {
+      loginState.busy = false;
+      $('login-msg').textContent = e.message;
+    });
+    return;
+  } else loginState[target] += k;
+  applyLoginFocus();
+}
+function moveLogin(dx, dy) {
+  var rows = loginKeyRows();
+  if (dy < 0 && loginState.row === 0) {
+    loginState.field = Math.max(0, loginState.field - 1);
+  } else {
+    loginState.row = Math.max(0, Math.min(rows.length - 1, loginState.row + dy));
+    loginState.col = Math.max(0, Math.min(rows[loginState.row].length - 1,
+                                          loginState.col + dx));
+  }
+  applyLoginFocus();
+}
+function awInitSync() {
+  awRefreshIndicator();
+  if (awSignedIn() && awConfigured()) {
+    /* Refresh profile id if an old session lacks it, then pull/merge. */
+    var ready = awSession.documentId ? Promise.resolve() : awResolveProfile();
+    ready.then(function () { return awSyncAll(false); })
+         .catch(function () { setStatus('تعذرت المزامنة عند الفتح'); });
+  }
+}
+
 /* ---------- screensaver ---------- */
 var idleTimer = null, saverTimer = null, saverOn = false, saverIdx = 0, saverFront = 'a';
 function resetIdle() {
@@ -2381,6 +3103,16 @@ document.addEventListener('keydown', function (e) {
       stopPlayer(); show('details'); buildEpisodes();
     }
     applyMarathonFocus();
+    e.preventDefault();
+    return;
+  }
+  if (loginVisible()) {
+    if (k === KEY.BACK) closeLogin();
+    else if (k === KEY.LEFT) moveLogin(1, 0);   /* RTL: visual left = next */
+    else if (k === KEY.RIGHT) moveLogin(-1, 0);
+    else if (k === KEY.DOWN) moveLogin(0, 1);
+    else if (k === KEY.UP) moveLogin(0, -1);
+    else if (k === KEY.ENTER) pressLogin();
     e.preventDefault();
     return;
   }
@@ -2597,7 +3329,7 @@ document.addEventListener('keydown', function (e) {
     else if (k === KEY.UP) { statsFocus = Math.max(0, statsFocus - 1); applyStatsFocus(); }
     else if (k === KEY.ENTER && statsItems.length) {
       statsItems[statsFocus].act();
-      if (view === 'stats' && !pinVisible() && !importVisible()) buildStatsItems();
+      if (view === 'stats' && !pinVisible() && !importVisible() && !loginVisible()) buildStatsItems();
     }
   } else if (view === 'servers') {
     if (k === KEY.DOWN) { serverFocus = Math.min(servers.length - 1, serverFocus + 1); applyServerFocus(); }
@@ -2618,6 +3350,8 @@ function removeFocusedCW() {
     return !(String(e.animeId) === String(item._id) &&
              String(e.episodeId) === String(item._epId));
   }));
+  awTouch('cw', item._id, true);
+  awPushRemoveCW(item._id);
   row.items.splice(row.col, 1);
   if (!row.items.length) {
     homeRows.splice(focus.row, 1);
@@ -2665,3 +3399,4 @@ document.addEventListener('keyup', function (e) {
 applyTheme();
 registerKeys();
 loadHome();
+awInitSync();

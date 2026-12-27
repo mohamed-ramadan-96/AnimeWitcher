@@ -327,16 +327,25 @@ class _ContinueWatchingSectionState
     if (widget.items.isEmpty) return const SizedBox.shrink();
 
     final sources = _currentSources();
-    final isLarge = context.isTabletOrLarger;
+    final isTv = context.isTv;
+    // The TV's logical size is 960x540, so isTabletOrLarger is false
+    // there and the shelf silently used phone sizing (280 wide). TV
+    // gets the wide card explicitly: 360 wide at a true 16:9.
+    final isLarge = isTv || context.isTabletOrLarger;
 
     final preferredWidth = isLarge ? 360.0 : 280.0;
     final scaler = MediaQuery.textScalerOf(context);
     // Reserve room for the series, episode and subtitle, including Readex
     // Pro's Arabic line metrics and a clear margin above the progress bar.
-    final listHeight = math.max(
-      isLarge ? 200.0 : 150.0,
-      (2 * scaler.scale(12) + scaler.scale(14)) * 1.6 + 46,
-    );
+    // On TV the height is the 16:9 card (360 * 9/16 = 202.5) plus the
+    // rail's 8+8 vertical padding, so the backdrop is never cropped
+    // into a wider ratio.
+    final listHeight = isTv
+        ? preferredWidth * 9 / 16 + 16
+        : math.max(
+            isLarge ? 200.0 : 150.0,
+            (2 * scaler.scale(12) + scaler.scale(14)) * 1.6 + 46,
+          );
     final clear = AppLocalizations.of(context)!.clearAll;
 
     return Directionality(

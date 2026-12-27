@@ -316,3 +316,20 @@ html,body { width:1920px; height:1080px; overflow:hidden; background:#0a0a0e; co
 .mbtn { padding:18px 54px; border-radius:34px; background:#23232f; font-size:32px; font-weight:700;
   transition:transform .16s ease-out, background-color .16s ease-out, color .16s ease-out; }
 .mbtn.focused { background:var(--accent); color:var(--accent-ink); transform:scale(1.08); }
+
+/* Account sync: topbar indicator + login overlay */
+#account-status { font-size:23px; color:#b9b9c4; white-space:nowrap; }
+#login-overlay { position:absolute; left:0; top:0; width:1920px; height:1080px; z-index:90;
+  background:rgba(5,5,8,.9); display:flex; align-items:center; justify-content:center; }
+#login-box { background:#14141c; border-radius:24px; padding:36px 54px; text-align:center; }
+#login-title { font-size:38px; font-weight:700; margin-bottom:22px; }
+.login-field { direction:ltr; text-align:left; width:1180px; margin:0 auto 14px;
+  background:#0d0d13; border:3px solid transparent; border-radius:14px;
+  padding:16px 24px; font-size:30px; color:#fff; min-height:42px;
+  transition:border-color .15s ease-out; }
+.login-field.focused { border-color:var(--accent); }
+#login-msg { min-height:36px; font-size:26px; color:#ff8a8a; margin-bottom:10px; }
+.login-row { display:flex; gap:10px; justify-content:center; direction:ltr; margin-bottom:10px; }
+.login-row .imp-key { width:104px; }
+.login-row .imp-key.wide { width:272px; font-size:30px; }
+#login-hint { font-size:22px; color:#9a9aa6; margin-top:8px; }

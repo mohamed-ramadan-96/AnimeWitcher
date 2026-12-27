@@ -12,7 +12,7 @@
 <div id="app">
   <header id="topbar">
     <span id="logo">AnimeWitcher</span>
-    <span id="status"></span>
+    <span id="status"></span><span id="account-status"></span>
     <span id="stats-btn">إحصائياتي</span><span id="random-btn">🎲 فاجئني</span><span id="search-btn">بحث</span>
   </header>
 
@@ -118,6 +118,14 @@
   <div id="pin-overlay" class="hidden">
     <div id="pin-box"><div id="pin-title">أدخل الرقم السري</div>
     <div id="pin-dots"></div><div id="pin-pad"></div></div>
+  </div>
+  <div id="login-overlay" class="hidden">
+    <div id="login-box"><div id="login-title">تسجيل الدخول بحساب AnimeWitcher</div>
+    <div id="login-email" class="login-field"></div>
+    <div id="login-password" class="login-field"></div>
+    <div id="login-msg"></div>
+    <div id="login-pad"></div>
+    <div id="login-hint">«الخانة التالية» للتبديل بين البريد وكلمة السر • رجوع للإلغاء</div></div>
   </div>
   <div id="import-overlay" class="hidden">
     <div id="import-box"><div id="import-title">الصق كود الاستيراد باللوحة ثم اختر «استيراد»</div>

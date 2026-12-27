@@ -318,6 +318,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Inject Firebase API key into WGT
+        env:
+          AW_FIREBASE_API_KEY: ${{ secrets.ANIMEWITCHER_FIREBASE_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$AW_FIREBASE_API_KEY"
+          sed -i "s|__AW_FIREBASE_API_KEY__|$AW_FIREBASE_API_KEY|" tizen/js/app.js
+          if grep -q '__AW_FIREBASE_API_KEY__' tizen/js/app.js; then exit 1; fi
+
       # Unsigned on purpose: the user's installer signs the WGT itself.
       - name: Package WGT
         run: |
