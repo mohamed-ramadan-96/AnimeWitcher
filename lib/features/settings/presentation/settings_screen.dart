@@ -750,6 +750,7 @@ class _SettingsSectionView extends ConsumerWidget {
             taskbarOrder: s.taskbarOrder,
             hiddenTaskbarItems: s.hiddenTaskbarItems,
             navBarButtonKeyId: s.effectiveNavBarButtonKeyId,
+            tvSideRail: s.tvSideRail,
           ),
         ),
       );
@@ -850,6 +851,24 @@ class _SettingsSectionView extends ConsumerWidget {
                         AppLayoutStyle.dock)
                     .label(english: appUsesEnglish(context)),
             onTap: () => showAppLayoutPicker(routeContext, ref),
+          ),
+        if (isTv)
+          SettingsToggleTile(
+            key: const ValueKey<String>('settings-tv-side-rail'),
+            icon: Icons.view_sidebar_rounded,
+            title: appText(
+              context,
+              english: 'Side navigation rail',
+              arabic: 'شريط التنقل الجانبي',
+            ),
+            subtitle: appText(
+              context,
+              english: 'Vertical rail on the side instead of the bottom dock',
+              arabic: 'شريط عمودي على الجانب بدل الشريط السفلي',
+            ),
+            value: settings.tvSideRail,
+            onChanged: (value) =>
+                ref.read(generalSettingsProvider.notifier).setTvSideRail(value),
           ),
         SettingsTile(
           key: const ValueKey<String>('settings-nav-bar-button'),

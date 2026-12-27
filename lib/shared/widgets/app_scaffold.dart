@@ -42,6 +42,7 @@ final _shellNavigationProvider = Provider((ref) {
     :taskbarOrder,
     :hiddenTaskbarItems,
     :navBarButtonKeyId,
+    :tvSideRail,
   ) = ref.watch(
     generalSettingsProvider.select(
       (settings) => (
@@ -49,6 +50,7 @@ final _shellNavigationProvider = Provider((ref) {
         taskbarOrder: settings.taskbarOrder,
         hiddenTaskbarItems: settings.hiddenTaskbarItems,
         navBarButtonKeyId: settings.effectiveNavBarButtonKeyId,
+        tvSideRail: settings.tvSideRail,
       ),
     ),
   );
@@ -58,6 +60,7 @@ final _shellNavigationProvider = Provider((ref) {
         TaskbarDestination.home.branchIndex,
     destinations: visibleTaskbarDestinations(taskbarOrder, hiddenTaskbarItems),
     navBarButtonKeyId: navBarButtonKeyId,
+    tvSideRail: tvSideRail,
   );
 });
 
@@ -414,6 +417,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     required int navBarButtonKeyId,
     required int currentIndex,
     required List<TaskbarDestination> destinations,
+    bool sideRail = false,
   }) {
     if (!_isTv || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
       return KeyEventResult.ignored;
@@ -428,6 +432,42 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     // at the ends, and Down stays put. Up is handled below.
     if (_isDockNode(primary)) {
       final key = event.logicalKey;
+      if (sideRail) {
+        // Deterministic rail traversal, mirroring the dock: Up/Down move
+        // cell-to-cell clamped; the arrow toward the content (Left in
+        // RTL, where the rail sits on the right; Right in LTR) hands
+        // focus back to where the viewer came from, and the opposite
+        // arrow stays put so geometric traversal never escapes.
+        final cells = <FocusNode>[
+          for (final destination in destinations)
+            _dockNodeFor(destination.branchIndex),
+          if (_dockMenuFocusNode.context != null) _dockMenuFocusNode,
+        ];
+        final index = cells.indexOf(primary!);
+        if (index < 0) return KeyEventResult.ignored;
+        if (key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown) {
+          final next = (index + (key == LogicalKeyboardKey.arrowDown ? 1 : -1))
+              .clamp(0, cells.length - 1);
+          if (next != index && cells[next].canRequestFocus) {
+            cells[next].requestFocus();
+          }
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight) {
+          final isRtl = Directionality.of(context) == TextDirection.rtl;
+          final towardContent = isRtl
+              ? key == LogicalKeyboardKey.arrowLeft
+              : key == LogicalKeyboardKey.arrowRight;
+          if (!towardContent) return KeyEventResult.handled;
+          // With nowhere remembered, ordinary directional traversal
+          // takes it into the content beside the rail.
+          return _restoreContentFocus()
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored;
+        }
+      }
       if (key == LogicalKeyboardKey.arrowDown) {
         return KeyEventResult.handled;
       }
@@ -483,7 +523,8 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     // Up leaves the dock for where the viewer came from; with nowhere
     // remembered, ordinary directional traversal takes it into the
     // content above the dock.
-    if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+    if (!sideRail &&
+        event.logicalKey == LogicalKeyboardKey.arrowUp &&
         _isDockNode(primary) &&
         _restoreContentFocus()) {
       return KeyEventResult.handled;
@@ -573,6 +614,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
       :defaultIndex,
       destinations: taskbarDestinations,
       :navBarButtonKeyId,
+      :tvSideRail,
     ) = ref.watch(_shellNavigationProvider);
     final isAtDefaultHome = currentIndex == defaultIndex;
 
@@ -627,6 +669,39 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
           },
           child: child,
         );
+
+    // TV side rail (Settings switch, off by default): the dock's cells
+    // and focus nodes in a vertical column, with the same jump key,
+    // deterministic traversal and Back-returns-to-content gate as the
+    // dock. Content is inset by the rail width via _SideRailScaffold.
+    if (isTv && tvSideRail) {
+      return ValueListenableBuilder<bool>(
+        valueListenable: _dockReturnAvailable,
+        builder: (context, dockReturn, child) => Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          includeSemantics: false,
+          onKeyEvent: (node, event) => _onShellKey(
+            event,
+            navBarButtonKeyId: navBarButtonKeyId,
+            currentIndex: currentIndex,
+            destinations: taskbarDestinations,
+            sideRail: true,
+          ),
+          child: withSideMenu(child!, dockReturn: dockReturn),
+        ),
+        child: _SideRailScaffold(
+          rail: TvSideRail(
+            destinations: taskbarDestinations,
+            currentBranchIndex: currentIndex,
+            onTap: onDestination,
+            focusNodeForBranch: _dockNodeFor,
+            menuFocusNode: _dockMenuFocusNode,
+          ),
+          child: branch,
+        ),
+      );
+    }
 
     if (layout == AppLayoutStyle.sideRail) {
       return withSideMenu(

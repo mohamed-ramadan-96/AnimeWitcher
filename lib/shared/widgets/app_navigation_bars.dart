@@ -170,6 +170,188 @@ class _RailItem extends StatelessWidget {
   }
 }
 
+/// The TV side rail: the same destinations as the dock, as a vertical
+/// icon column on the reading-start edge, chosen in Settings instead of
+/// the bottom dock. Focus nodes are owned by the shell so the
+/// navigation-bar button lands here and traversal stays deterministic
+/// (see AppScaffold); the menu cell is the side-menu button, exactly as
+/// in the dock.
+class TvSideRail extends StatelessWidget {
+  const TvSideRail({
+    super.key,
+    required this.destinations,
+    required this.currentBranchIndex,
+    required this.onTap,
+    required this.focusNodeForBranch,
+    required this.menuFocusNode,
+  });
+
+  static const double width = 76;
+
+  final List<TaskbarDestination> destinations;
+  final int currentBranchIndex;
+  final ValueChanged<TaskbarDestination> onTap;
+  final FocusNode Function(int branchIndex) focusNodeForBranch;
+  final FocusNode menuFocusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final accent = Theme.of(context).colorScheme.primary;
+    return Container(
+      width: width,
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (final destination in destinations)
+            _TvRailItem(
+              icon: destination.branchIndex == currentBranchIndex
+                  ? destination.selectedIcon
+                  : destination.icon,
+              label: destination.label(l10n),
+              selected: destination.branchIndex == currentBranchIndex,
+              accent: accent,
+              focusNode: focusNodeForBranch(destination.branchIndex),
+              onTap: () => onTap(destination),
+            ),
+          const SizedBox(height: 8),
+          // Bounded cell: the menu button centres its icon, which needs
+          // a finite height outside the dock's row.
+          SizedBox(
+            width: 60,
+            height: 56,
+            child: AppSideMenuButton(
+              inNavigationBar: true,
+              isTv: true,
+              focusNode: menuFocusNode,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TvRailItem extends StatefulWidget {
+  const _TvRailItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.focusNode,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final Color accent;
+  final FocusNode focusNode;
+  final VoidCallback onTap;
+
+  @override
+  State<_TvRailItem> createState() => _TvRailItemState();
+}
+
+class _TvRailItemState extends State<_TvRailItem> {
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.focusNode.addListener(_onFocusChange);
+  }
+
+  @override
+  void didUpdateWidget(covariant _TvRailItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode.removeListener(_onFocusChange);
+      widget.focusNode.addListener(_onFocusChange);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.focusNode.removeListener(_onFocusChange);
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (mounted) setState(() => _focused = widget.focusNode.hasFocus);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.selected
+        ? widget.accent
+        : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.label,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            focusNode: widget.focusNode,
+            borderRadius: BorderRadius.circular(14),
+            onTap: widget.onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: _focused
+                    ? widget.accent.withValues(alpha: 0.22)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _focused ? widget.accent : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: Column(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    width: 48,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: widget.selected
+                          ? widget.accent.withValues(alpha: 0.18)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Icon(widget.icon, size: 22, color: color),
+                  ),
+                  const SizedBox(height: 4),
+                  ExcludeSemantics(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 11,
+                        fontWeight: widget.selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The top-bar layout: the app's name and its pages by name, across the top
 /// of the window. Translucent over home's artwork, solid everywhere else.
 class AppTopBar extends StatelessWidget {

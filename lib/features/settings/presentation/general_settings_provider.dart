@@ -32,6 +32,10 @@ class GeneralSettings {
   /// (Home and navigation), meaning the Menu key.
   final int? navBarButtonKeyId;
 
+  /// TV only: navigation as a vertical side rail instead of the bottom
+  /// dock. Off (dock) unless switched on in Settings.
+  final bool tvSideRail;
+
   int get effectiveNavBarButtonKeyId =>
       navBarButtonKeyId ?? LogicalKeyboardKey.contextMenu.keyId;
 
@@ -49,6 +53,7 @@ class GeneralSettings {
     this.streamServerPriority = defaultStreamServerPriority,
     this.streamQualityPriority = defaultStreamQualityPriority,
     this.navBarButtonKeyId,
+    this.tvSideRail = false,
   });
 
   GeneralSettings copyWith({
@@ -65,6 +70,7 @@ class GeneralSettings {
     List<String>? streamServerPriority,
     List<String>? streamQualityPriority,
     int? navBarButtonKeyId,
+    bool? tvSideRail,
   }) {
     return GeneralSettings(
       defaultHomeScreen: defaultHomeScreen ?? this.defaultHomeScreen,
@@ -86,6 +92,7 @@ class GeneralSettings {
       streamQualityPriority:
           streamQualityPriority ?? this.streamQualityPriority,
       navBarButtonKeyId: navBarButtonKeyId ?? this.navBarButtonKeyId,
+      tvSideRail: tvSideRail ?? this.tvSideRail,
     );
   }
 }
@@ -142,6 +149,12 @@ class GeneralSettingsNotifier extends _$GeneralSettingsNotifier {
       navBarButtonKeyId: repository.getPlayerSetting<int>(
         'nav_bar_button_key_id',
       ),
+      tvSideRail:
+          repository.getPlayerSetting<bool>(
+            'tv_side_rail',
+            defaultValue: false,
+          ) ??
+          false,
     );
   }
 
@@ -290,6 +303,14 @@ class GeneralSettingsNotifier extends _$GeneralSettingsNotifier {
         .read(settingsRepositoryProvider)
         .setPlayerSetting('nav_bar_button_key_id', keyId);
     state = state.copyWith(navBarButtonKeyId: keyId);
+  }
+
+  /// Switches TV navigation between the bottom dock and the side rail.
+  Future<void> setTvSideRail(bool enabled) async {
+    await ref
+        .read(settingsRepositoryProvider)
+        .setPlayerSetting('tv_side_rail', enabled);
+    state = state.copyWith(tvSideRail: enabled);
   }
 
   Future<void> setAlwaysOnTop(bool enabled) async {
