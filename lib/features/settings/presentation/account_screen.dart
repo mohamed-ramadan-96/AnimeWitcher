@@ -47,7 +47,7 @@ class _AnimeWitcherAccountScreenState
   // Deterministic TV traversal: geometric traversal from the wide fields
   // skipped stops and the segmented toggle halves had no visible focus.
   // Every form stop owns a node; arrows walk this explicit order.
-  late final _signInModeNode = FocusNode(
+  late final FocusNode _signInModeNode = FocusNode(
     debugLabel: 'account sign-in mode',
     onKeyEvent: _formKeyHandler(
       right: () => _createModeNode,
@@ -55,7 +55,7 @@ class _AnimeWitcherAccountScreenState
       down: () => _firstFieldNode,
     ),
   );
-  late final _createModeNode = FocusNode(
+  late final FocusNode _createModeNode = FocusNode(
     debugLabel: 'account create mode',
     onKeyEvent: _formKeyHandler(
       right: () => _signInModeNode,
@@ -63,14 +63,14 @@ class _AnimeWitcherAccountScreenState
       down: () => _firstFieldNode,
     ),
   );
-  late final _nameNode = FocusNode(
+  late final FocusNode _nameNode = FocusNode(
     debugLabel: 'account name',
     onKeyEvent: _formKeyHandler(
       up: () => _modeNode,
       down: () => _emailNode,
     ),
   );
-  late final _emailNode = FocusNode(
+  late final FocusNode _emailNode = FocusNode(
     debugLabel: 'account email',
     onKeyEvent: _formKeyHandler(
       up: () =>
@@ -78,7 +78,7 @@ class _AnimeWitcherAccountScreenState
       down: () => _passwordNode,
     ),
   );
-  late final _passwordNode = FocusNode(
+  late final FocusNode _passwordNode = FocusNode(
     debugLabel: 'account password',
     onKeyEvent: _formKeyHandler(
       up: () => _emailNode,
@@ -87,14 +87,14 @@ class _AnimeWitcherAccountScreenState
           : _submitNode,
     ),
   );
-  late final _confirmNode = FocusNode(
+  late final FocusNode _confirmNode = FocusNode(
     debugLabel: 'account confirm',
     onKeyEvent: _formKeyHandler(
       up: () => _passwordNode,
       down: () => _submitNode,
     ),
   );
-  late final _submitNode = FocusNode(
+  late final FocusNode _submitNode = FocusNode(
     debugLabel: 'account submit',
     onKeyEvent: _formKeyHandler(
       up: () => _mode == _AccountFormMode.createAccount
@@ -105,11 +105,11 @@ class _AnimeWitcherAccountScreenState
           : _forgotNode,
     ),
   );
-  late final _forgotNode = FocusNode(
+  late final FocusNode _forgotNode = FocusNode(
     debugLabel: 'account forgot',
     onKeyEvent: _formKeyHandler(up: () => _submitNode),
   );
-  late final _resendNode = FocusNode(
+  late final FocusNode _resendNode = FocusNode(
     debugLabel: 'account resend',
     onKeyEvent: _formKeyHandler(
       up: () => _passwordNode,
