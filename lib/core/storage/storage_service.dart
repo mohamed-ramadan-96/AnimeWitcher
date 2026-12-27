@@ -117,6 +117,7 @@ class StorageService {
 
     _openedLibraryBox = await _safeOpenBox(kLibraryBox);
     _settingsBox = await _safeOpenBox(kSettingsBox);
+    await _migrateDownloadParallelPartsPreference();
     _extensionsBox = await _safeOpenBox(kExtensionsBox);
     await initHistory();
     _continueWatchingBox = await _safeOpenBox(kContinueWatchingBox);
@@ -1219,6 +1220,22 @@ class StorageService {
     );
   }
 
+  // Rewrite the obsolete Auto sentinel and unsupported historical widths only
+  // in settings storage, never in existing task plans or checkpoint manifests.
+  Future<void> _migrateDownloadParallelPartsPreference() async {
+    final raw = _settingsBox.get(kDownloadPartsSettingKey);
+    final normalized = normalizeDownloadPartPreference(raw);
+    if (raw is int && raw == normalized) return;
+    try {
+      await _settingsBox.put(kDownloadPartsSettingKey, normalized);
+    } catch (_) {
+      // A read-only/full disk must not block app startup. The synchronous
+      // reader still returns the same normalized manual choice, and the next
+      // initialization can retry the migration.
+      if (kDebugMode) debugPrint('Unable to migrate download connections.');
+    }
+  }
+
   Future<void> setDownloadParallelParts(int value) async {
     await _settingsBox.put(
       kDownloadPartsSettingKey,
@@ -1240,6 +1257,32 @@ class StorageService {
     return parseDownloadNotificationPrefs(
       _settingsBox.get(kDownloadNotificationSettingsKey),
     );
+  }
+
+  static const String kIosContinuedProcessingEnabledKey =
+      'ios_continued_processing_enabled';
+
+  Future<void> setIosContinuedProcessingEnabled(bool enabled) async {
+    await _settingsBox.put(kIosContinuedProcessingEnabledKey, enabled);
+  }
+
+  bool getIosContinuedProcessingEnabled() {
+    final raw = _settingsBox.get(kIosContinuedProcessingEnabledKey);
+    if (raw is bool) return raw;
+    return true;
+  }
+
+  static const String kIosBackgroundLocationEnabledKey =
+      'ios_background_location_enabled';
+
+  Future<void> setIosBackgroundLocationEnabled(bool enabled) async {
+    await _settingsBox.put(kIosBackgroundLocationEnabledKey, enabled);
+  }
+
+  bool getIosBackgroundLocationEnabled() {
+    final raw = _settingsBox.get(kIosBackgroundLocationEnabledKey);
+    if (raw is bool) return raw;
+    return false;
   }
 
   @visibleForTesting

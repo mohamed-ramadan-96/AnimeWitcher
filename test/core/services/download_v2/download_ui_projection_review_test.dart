@@ -8,11 +8,12 @@ import 'package:animewitcher/core/domain/entity/multimedia_item.dart';
 import 'package:animewitcher/core/services/download_v2/download_v2_identity.dart';
 import 'package:animewitcher/core/services/download_v2/download_v2_models.dart';
 import 'package:animewitcher/core/services/download_v2/download_v2_provider.dart';
-import 'package:animewitcher/core/services/download_v2/background_downloader_gateway.dart';
+import 'package:animewitcher/core/services/download_v2/download_transport_v2.dart';
 import 'package:animewitcher/core/services/download_v2/download_manager_v2.dart';
-import 'package:animewitcher/core/services/download_v2/download_continued_processing_v2.dart';
+import 'package:animewitcher/core/services/download_v2/download_session_summary_v2.dart';
 import 'package:animewitcher/core/services/download_v2/logical_download_store_v2.dart';
 import 'package:animewitcher/core/storage/storage_service.dart';
+import 'package:animewitcher/core/utils/download_progress_data.dart';
 
 import 'download_v2_test_support.dart';
 import '../../../support/memory_storage_service.dart';
@@ -20,15 +21,190 @@ import '../../../support/memory_storage_service.dart';
 import 'package:animewitcher/features/library/presentation/downloads_provider.dart';
 import 'package:animewitcher/features/library/presentation/download_progress_v2_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:background_downloader/background_downloader.dart'
-    show TaskStatus, DownloadTask;
+import 'package:animewitcher/core/services/download_v2/download_task_presentation.dart';
+import 'package:animewitcher/core/services/download_v2/download_task_status.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter/services.dart';
 
 void main() {
+  test('paused byte report is display-only and cannot survive a newer snapshot', () {
+    final row = _projectionRow('cold', TaskStatus.paused);
+    const size = 16 * 1024 * 1024;
+    const report = (progress: .375, transferredBytes: 6 * 1024 * 1024,
+        totalBytes: size);
+    final paused = DownloadTransportSnapshot(
+      taskId: row.id, status: DownloadTransportStatus.paused,
+      progress: .375, reportedPausedMetrics: report,
+    );
+    final view = row.progressViewFor(paused);
+    expect(view.totalSize, size);
+    expect((view.progress * view.totalSize).round(), 6 * 1024 * 1024);
+    expect(paused.transferredBytes, isNull);
+    expect(paused.totalBytes, isNull);
+    final rejected = DownloadTransportSnapshot(
+      taskId: row.id, status: DownloadTransportStatus.paused, progress: .375,
+    );
+    expect(row.progressViewFor(rejected).totalSize, -1);
+    final foreign = DownloadTransportSnapshot(
+      taskId: 'another-generation', status: DownloadTransportStatus.paused,
+      progress: .375, reportedPausedMetrics: report,
+    );
+    expect(row.progressViewFor(foreign).totalSize, -1);
+    final mismatched = DownloadTransportSnapshot(
+      taskId: row.id, status: DownloadTransportStatus.paused,
+      progress: .5, reportedPausedMetrics: report,
+    );
+    expect(row.progressViewFor(mismatched).totalSize, -1);
+    expect(row.progressViewFor(null).totalSize, -1);
+  });
+
+  test('cold rejected paused proof cannot turn a known expected total into retained bytes', () {
+    const size = 16 * 1024 * 1024;
+    final row = DownloadItem(
+      task: DownloadTaskPresentation(taskId: 'cold-known', url: 'https://example.invalid/file'),
+      status: TaskStatus.paused,
+      progress: .375,
+      item: MultimediaItem(title: 'Known', url: '/known', posterUrl: ''),
+      transferredBytes: 6 * 1024 * 1024,
+      totalBytes: size,
+      timestamp: 1,
+    );
+    // The exact existing row is still a valid display before a newer sample.
+    expect(row.progressViewFor(null).progress, .375);
+    const rejected = DownloadTransportSnapshot(
+      taskId: 'cold-known',
+      status: DownloadTransportStatus.paused,
+      progress: .375,
+    );
+    final view = row.progressViewFor(rejected);
+    expect(view.totalSize, size);
+    expect(view.progress, -1);
+    expect(visibleDownloadFractionFromProjection(view.progress, row.progress), isNull);
+    expect(rejected.transferredBytes, isNull);
+    expect(row.transferredBytes, 6 * 1024 * 1024);
+    expect(visibleDownloadFractionFromProjection(null, row.progress), .375);
+
+    const reported = DownloadTransportSnapshot(
+      taskId: 'cold-known',
+      status: DownloadTransportStatus.paused,
+      progress: .375,
+      reportedPausedMetrics: (
+        transferredBytes: 6 * 1024 * 1024,
+        totalBytes: size,
+        progress: .375,
+      ),
+    );
+    expect(row.progressViewFor(reported).progress, .375);
+    expect(row.progressViewFor(reported).totalSize, size);
+    expect(reported.transferredBytes, isNull);
+    const mismatchedReport = DownloadTransportSnapshot(
+      taskId: 'cold-known',
+      status: DownloadTransportStatus.paused,
+      progress: .375,
+      reportedPausedMetrics: (
+        transferredBytes: 12 * 1024 * 1024,
+        totalBytes: size * 2,
+        progress: .375,
+      ),
+    );
+    expect(row.progressViewFor(mismatchedReport).progress, -1);
+    expect(row.progressViewFor(mismatchedReport).totalSize, size);
+    const verified = DownloadTransportSnapshot(
+      taskId: 'cold-known',
+      status: DownloadTransportStatus.paused,
+      progress: .375,
+      transferredBytes: 3 * 1024 * 1024,
+      totalBytes: size,
+    );
+    // Exact bytes win even if a transport's raw fraction was cached.
+    expect(row.progressViewFor(verified).progress, .1875);
+    expect(row.progressViewFor(verified).totalSize, size);
+    const measuredWithoutTotal = DownloadTransportSnapshot(
+      taskId: 'cold-known',
+      status: DownloadTransportStatus.paused,
+      progress: .375,
+      transferredBytes: 3 * 1024 * 1024,
+    );
+    expect(row.progressViewFor(measuredWithoutTotal).progress, .1875);
+    expect(row.progressViewFor(measuredWithoutTotal).totalSize, size);
+    expect(row.progressViewFor(rejected).progress, -1);
+  });
+
+  test('a frozen paused row is not the same as a rejected current owner', () {
+    final row = DownloadItem(
+      task: DownloadTaskPresentation(taskId: 'frozen-only', url: 'https://example.invalid/file'),
+      status: TaskStatus.paused,
+      progress: .2,
+      totalBytes: 100,
+      item: MultimediaItem(title: 'Frozen', url: '/frozen', posterUrl: ''),
+      timestamp: 1,
+    );
+    expect(row.progressViewFor(null).progress, .2);
+    const foreign = DownloadTransportSnapshot(
+      taskId: 'new-generation',
+      status: DownloadTransportStatus.running,
+      progress: .7,
+      transferredBytes: 700,
+      totalBytes: 1000,
+    );
+    expect(row.progressViewFor(foreign).progress, -1);
+    expect(row.progressViewFor(foreign).totalSize, 100);
+    const rejected = DownloadTransportSnapshot(
+      taskId: 'frozen-only',
+      status: DownloadTransportStatus.paused,
+      progress: .2,
+    );
+    expect(row.progressViewFor(rejected).progress, -1);
+    expect(row.progressViewFor(rejected).totalSize, 100);
+  });
+
+  test('paused byte guard keeps live and manga progress projections', () {
+    final running = _projectionRow('running-known', TaskStatus.running);
+    final live = DownloadTransportSnapshot(
+      taskId: running.id,
+      status: DownloadTransportStatus.running,
+      progress: .375,
+      totalBytes: 16 * 1024 * 1024,
+    );
+    expect(running.progressViewFor(live).progress, .375);
+    final manga = DownloadItem(
+      task: DownloadTaskPresentation(taskId: 'pages-paused', url: 'https://example.invalid/pages'),
+      status: TaskStatus.paused,
+      progress: .4,
+      item: MultimediaItem(title: 'Pages', url: '/pages', posterUrl: ''),
+      mediaKind: DownloadMediaKind.mangaChapter,
+      completedPages: 2,
+      totalPages: 5,
+      timestamp: 1,
+    );
+    const pages = DownloadTransportSnapshot(
+      taskId: 'pages-paused',
+      status: DownloadTransportStatus.paused,
+      progress: .4,
+      completedPages: 2,
+      totalPages: 5,
+    );
+    final view = manga.progressViewFor(pages);
+    expect(view.progress, .4);
+    expect(view.completedPages, 2);
+    expect(view.totalPages, 5);
+    expect(visibleDownloadFractionFromProjection(view.progress, manga.progress), .4);
+    expect(visibleDownloadFractionFromProjection(
+      -1,
+      running.progress,
+      fallbackOnUnknown: true,
+    ), running.progress);
+    expect(visibleDownloadFractionFromProjection(
+      -1,
+      manga.progress,
+      fallbackOnUnknown: true,
+    ), manga.progress);
+  });
+
   test('legacy grouping keeps provider-scoped aliases distinct', () {
     DownloadItem row(String id, String provider) => DownloadItem(
-      task: DownloadTask(taskId: id, url: 'https://example.invalid/fixture'),
+      task: DownloadTaskPresentation(taskId: id, url: 'https://example.invalid/fixture'),
       status: TaskStatus.complete,
       progress: 1,
       item: MultimediaItem(
@@ -60,6 +236,9 @@ void main() {
 
   TestWidgetsFlutterBinding.ensureInitialized();
   test('tracking cleanup failure stays visible and retry deletes without restarting iOS', () async {
+    TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
     const channel = MethodChannel(
       'com.animewitcher.app/download_continued_processing',
     );
@@ -83,11 +262,6 @@ void main() {
       store: store,
       gateway: gateway,
       sourceResolver: StaticSourceResolverV2(),
-      presentationObservers: [
-        IosDownloadContinuedProcessingObserverV2(
-          forceAvailableForTesting: true,
-        ),
-      ],
     );
     final storage = _DownloadMetadataStorage();
     storage.metadata[logical.value] = {
@@ -124,7 +298,6 @@ void main() {
       for (var i = 0; i < 20; i++) {
         await Future<void>.delayed(Duration.zero);
       }
-      expect(calls.where((call) => call.method == 'start'), isNotEmpty);
       calls.clear();
       gateway.removeTrackingError = StateError('raw owner inventory failed');
 
@@ -152,7 +325,6 @@ void main() {
       expect(await file.exists(), isTrue);
       expect(storage.metadata, isNotEmpty);
       expect(calls.where((call) => call.method == 'start'), isEmpty);
-      expect(calls.where((call) => call.method == 'stop'), isNotEmpty);
 
       calls.clear();
       gateway.removeTrackingError = null;
@@ -560,7 +732,7 @@ void main() {
           );
           final taskId = matchesCurrentTask ? current.taskId : original.taskId;
           final row = DownloadItem(
-            task: DownloadTask(
+            task: DownloadTaskPresentation(
               taskId: taskId,
               url: 'https://example.test/frozen',
               filename: 'frozen.mp4',
@@ -632,7 +804,7 @@ void main() {
           ).toJson(),
         };
         final staleRow = DownloadItem(
-          task: DownloadTask(
+          task: DownloadTaskPresentation(
             taskId: stale.taskId,
             url: 'https://example.test/stale-control',
             filename: 'stale-control.mp4',
@@ -1118,7 +1290,7 @@ class _ProjectedRows extends DownloadsNotifier {
 }
 
 DownloadItem _projectionRow(String id, TaskStatus status) => DownloadItem(
-  task: DownloadTask(
+  task: DownloadTaskPresentation(
     taskId: '$id-task',
     url: 'https://example.test/$id',
     filename: '$id.mp4',

@@ -14,6 +14,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/legacy.dart';
 
 import 'core/network/poster_cache.dart';
+import 'core/platform/platform_capabilities.dart';
+import 'core/platform/tv_remote_keys.dart';
 import 'core/theme/theme_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
@@ -27,6 +29,7 @@ import 'core/utils/factory_reset.dart';
 import 'core/utils/localized_text.dart';
 import 'core/providers/update_provider.dart';
 import 'core/widgets/update_dialog.dart';
+import 'core/services/download_v2/download_v2_models.dart';
 import 'core/services/download_v2/download_v2_provider.dart';
 import 'core/services/notification_service.dart';
 import 'core/widgets/m3_toast_overlay.dart';
@@ -74,7 +77,9 @@ Future<void> runNativeForegroundSync(
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppProgressiveHeaderBackdrop.preload();
-  MediaKit.ensureInitialized();
+  if (PlatformCapabilities.current.supportsMediaKit) {
+    MediaKit.ensureInitialized();
+  }
 
   // Silence logs in release mode
   if (kReleaseMode) {
@@ -82,26 +87,28 @@ void main() async {
   }
 
   // Native window init (Desktop) - Run once
-  if (Platform.isMacOS || Platform.isWindows) {
+  if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
     await windowManager.ensureInitialized();
 
-    final windowOptions = WindowOptions(
-      size: const Size(1280, 720),
-      minimumSize: const Size(360, 640),
-      center: true,
-      backgroundColor: Colors.black, // Solid black prevents transparency during fullscreen transition
-      skipTaskbar: false,
-      titleBarStyle: Platform.isMacOS
-          ? TitleBarStyle.normal
-          : TitleBarStyle.hidden,
-    );
+    if (Platform.isMacOS || Platform.isWindows) {
+      final windowOptions = WindowOptions(
+        size: const Size(1280, 720),
+        minimumSize: const Size(360, 640),
+        center: true,
+        backgroundColor: Colors.black, // Solid black prevents transparency during fullscreen transition
+        skipTaskbar: false,
+        titleBarStyle: Platform.isMacOS
+            ? TitleBarStyle.normal
+            : TitleBarStyle.hidden,
+      );
 
-    unawaited(
-      windowManager.waitUntilReadyToShow(windowOptions, () async {
-        await windowManager.show();
-        await windowManager.focus();
-      }),
-    );
+      unawaited(
+        windowManager.waitUntilReadyToShow(windowOptions, () async {
+          await windowManager.show();
+          await windowManager.focus();
+        }),
+      );
+    }
   }
 
   configureOfflineArtworkReads();
@@ -391,21 +398,68 @@ class _MyAppState extends ConsumerState<MyApp>
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(
-        ref.read(downloadManagerV2Provider).initialize().catchError((
-          Object error,
-        ) {
-          if (kDebugMode) {
-            debugPrint(
-              '[DownloadManagerV2] Startup initialization deferred: $error',
-            );
-          }
-        }),
-      );
+      unawaited(_initializeDownloads());
       _checkAppUpdates();
       // The first-launch welcome (theme, skipping, sign-in) is part of the
       // setup screen AppScaffold opens, so it is not shown separately here.
     });
+  }
+
+  Future<void> _initializeDownloads() async {
+    final caps = PlatformCapabilities.current;
+    if (caps.supportsBackgroundDownloads) {
+      if (!kIsWeb && Platform.isIOS) {
+        final generalSettings = ref.read(generalSettingsProvider);
+        await ref
+            .read(gopeedContinuedProcessingProvider)
+            .setEnabled(generalSettings.iosContinuedProcessingEnabled);
+        if (!generalSettings.iosBackgroundLocationEnabled) {
+          await ref.read(gopeedLocationKeepAliveProvider).stop();
+        }
+      } else if (!kIsWeb && Platform.isAndroid) {
+        await ref.read(gopeedAndroidForegroundServiceProvider).initialize();
+      } else if (caps.isDesktopOS &&
+          !Platform.environment.containsKey('FLUTTER_TEST') &&
+          defaultTargetPlatform != TargetPlatform.android &&
+          defaultTargetPlatform != TargetPlatform.iOS) {
+        unawaited(
+          ref
+              .read(gopeedDesktopTrayProvider)
+              .initialize(
+                onPauseAll: () async {
+                  final manager = ref.read(downloadManagerV2Provider);
+                  final records = await manager.records.first;
+                  for (final record in records) {
+                    if (record.intent == DownloadUserIntent.active) {
+                      await manager.pause(record.logicalId);
+                    }
+                  }
+                },
+                onResumeAll: () async {
+                  final manager = ref.read(downloadManagerV2Provider);
+                  final records = await manager.records.first;
+                  for (final record in records) {
+                    if (record.intent == DownloadUserIntent.paused) {
+                      await manager.resume(record.logicalId);
+                    }
+                  }
+                },
+                onExit: () async {
+                  await ref.read(gopeedDownloadGatewayProvider).dispose();
+                },
+              ),
+        );
+      }
+    }
+    try {
+      await ref.read(downloadManagerV2Provider).initialize();
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          '[DownloadManagerV2] Startup initialization deferred: $error',
+        );
+      }
+    }
   }
 
   @override
@@ -526,7 +580,10 @@ class _MyAppState extends ConsumerState<MyApp>
   }
 
   Future<void> _toggleFullscreen() async {
-    if (!(Platform.isMacOS || Platform.isWindows)) return;
+    if (!PlatformCapabilities.current.supportsWindowManager ||
+        !(Platform.isMacOS || Platform.isWindows)) {
+      return;
+    }
     try {
       final isFull = await windowManager.isFullScreen();
       await windowManager.setFullScreen(!isFull);
@@ -658,10 +715,22 @@ class _MyAppState extends ConsumerState<MyApp>
       // traversal stop of its own.
       skipTraversal: true,
       onKeyEvent: (node, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.f11) {
-          _toggleFullscreen();
-          return KeyEventResult.handled;
+        if (event is KeyDownEvent) {
+          if (event.logicalKey == LogicalKeyboardKey.f11) {
+            _toggleFullscreen();
+            return KeyEventResult.handled;
+          }
+          if (PlatformCapabilities.current.isTizen &&
+              classifyTvRemoteKey(
+                    event.logicalKey,
+                    keyLabel: event.character?.isNotEmpty == true
+                        ? event.character
+                        : event.logicalKey.keyLabel,
+                  ) ==
+                  TvRemoteAction.exit) {
+            unawaited(SystemNavigator.pop());
+            return KeyEventResult.handled;
+          }
         }
         return KeyEventResult.ignored;
       },

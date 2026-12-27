@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:animewitcher/core/services/download_v2/background_downloader_gateway.dart';
+import 'package:animewitcher/core/services/download_v2/download_transport_v2.dart';
 import 'package:animewitcher/core/services/download_v2/download_manager_v2.dart';
 import 'package:animewitcher/core/services/download_v2/download_source_resolver_v2.dart';
 import 'package:animewitcher/core/services/download_v2/download_v2_identity.dart';
@@ -12,6 +12,40 @@ import 'package:animewitcher/core/storage/download_persistence_worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final (first, second) in [
+    (32, 32), (32, 1), (16, 16), (16, 32),
+  ]) {
+    test('admission allows concurrent $first + $second connections up to maxConcurrentDownloads', () async {
+      final dir = await Directory.systemTemp.createTemp('aw-weighted-cap-');
+      addTearDown(() => dir.delete(recursive:true));
+      final store = InMemoryLogicalDownloadStoreV2();
+      final gateway = _ConcurrencyGateway();
+      final selected = Completer<void>(), release = Completer<void>();
+      final resolver = _Resolver()..beforeResolve = (d) async {
+        if (d['episode']=='a') { selected.complete(); await release.future; }
+      };
+      final manager = DownloadManagerV2(store:store,gateway:gateway,sourceResolver:resolver,maxConcurrentDownloads:()=>2);
+      addTearDown(manager.dispose);
+      final a = _request(episode:'a',chunks:first,destinationPath:'${dir.path}/a.mp4');
+      final b = _request(episode:'b',chunks:second,destinationPath:'${dir.path}/b.mp4');
+      final c = _request(episode:'c',chunks:second,destinationPath:'${dir.path}/c.mp4');
+      final aStart=manager.start(a); await selected.future.timeout(const Duration(seconds:5));
+      try {
+        await manager.start(b);
+        expect(gateway.startedSpecs.map((x)=>x.parallelChunks), [second]);
+        expect((await store.get(b.logicalId))!.awaitingAdmission, isFalse);
+        await manager.start(c);
+        expect((await store.get(c.logicalId))!.awaitingAdmission, isTrue);
+      } finally { release.complete(); await aStart; }
+      final pausing = manager.pause(a.logicalId);
+      await Future<void>.delayed(Duration.zero);
+      gateway.emit(taskIdForGeneration(a.logicalId, 1), DownloadTransportStatus.paused);
+      await pausing;
+      await gateway.waitForStarts(3);
+      await manager.reconcileAdmission();
+      expect(gateway.startedSpecs.map((x)=>x.parallelChunks), [second,first,second]);
+    });
+  }
   test('held admission reservations skip worker reads and preserve FIFO', () async {
     final directory = await Directory.systemTemp.createTemp('aw-held-slot-');
     addTearDown(() => directory.delete(recursive: true));

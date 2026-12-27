@@ -5,6 +5,7 @@ on:
     branches: [main, feat/manga-manhwa]
   push:
     branches: [main, fix/download-manager-performance-v2]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -53,35 +54,17 @@ jobs:
             clang build-essential pkg-config libgtk-3-dev libx11-dev libxi-dev ruby
           pkg-config --print-errors --exists gtk+-3.0 x11 xi
 
-      - name: Focused V2 tests
-        # Keep the V2 architecture/reliability gate visible independently from
-        # the repository-wide baseline so a known unrelated suite failure can
-        # never hide a new download-manager regression.
-        run: flutter test test/core/services/download_v2
+      - name: Focused V2 and Gopeed tests
+        # Keep the V2 architecture and Gopeed gateway gate visible independently
+        # from the repository-wide baseline so a known unrelated suite failure
+        # can never hide a download-manager regression.
+        run: flutter test test/core/services/gopeed test/core/services/download_v2
 
       - name: Test
         # A mock Firestore client test exercises the configured REST path. This
         # harmless value satisfies its build-time configuration guard; it is
         # never sent to an external service by the test suite.
         run: flutter test --dart-define=ANIMEWITCHER_FIREBASE_API_KEY=test-api-key
-
-      - name: Validate opt-in Rust download digest on Linux x64
-        shell: bash
-        run: |
-          cargo test --locked --manifest-path native/download_sha256/Cargo.toml
-          cp pubspec.yaml "$RUNNER_TEMP/animewitcher-default-pubspec.yaml"
-          trap 'cp "$RUNNER_TEMP/animewitcher-default-pubspec.yaml" pubspec.yaml' EXIT
-          cat >> pubspec.yaml <<'YAML'
-
-          hooks:
-            user_defines:
-              animewitcher:
-                rust_download_sha256: true
-          YAML
-          flutter pub get --enforce-lockfile
-          flutter test --no-pub test/core/utils/download_file_digest_test.dart \
-            --dart-define=ANIMEWITCHER_RUST_DOWNLOAD_SHA256=true \
-            --dart-define=ANIMEWITCHER_EXPECT_RUST_DOWNLOAD_SHA256=true
 
   android-v2-build:
     if: >-
@@ -96,6 +79,32 @@ jobs:
           channel: stable
           flutter-version: 3.50.1
           cache: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      - name: Cache Go and gomobile
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/bin
+            ~/go/pkg/mod
+            ~/go/pkg/gomobile
+            ~/.cache/go-build
+          key: go-gopeed-${{ runner.os }}-${{ runner.arch }}-android-${{ hashFiles('native/gopeed/PIN') }}
+          restore-keys: |
+            go-gopeed-${{ runner.os }}-${{ runner.arch }}-android-
+            go-gopeed-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build libgopeed (Android)
+        run: bash scripts/build_libgopeed.sh android
 
       - name: Install dependencies and generate sources
         run: |
@@ -144,16 +153,37 @@ jobs:
           flutter gen-l10n
           dart run build_runner build
 
-      - name: Test Windows durable download file semantics
-        run: flutter test test/core/services/persistent_parallel_download_test.dart
+      - name: Test Windows Gopeed and V2 download unit tests
+        run: flutter test test/core/services/gopeed/gopeed_client_test.dart test/core/services/gopeed/gopeed_download_gateway_test.dart
 
   ios-v2-build:
     if: >-
       github.event.head_commit.message != 'chore: purge obsolete workflow history'
     name: Build iOS V2 and retain log
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      - name: Cache Go and gomobile
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/bin
+            ~/go/pkg/mod
+            ~/go/pkg/gomobile
+            ~/Library/Caches/go-build
+          key: go-gopeed-${{ runner.os }}-${{ runner.arch }}-ios-${{ hashFiles('native/gopeed/PIN') }}
+          restore-keys: |
+            go-gopeed-${{ runner.os }}-${{ runner.arch }}-ios-
+            go-gopeed-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build libgopeed (iOS)
+        run: bash scripts/build_libgopeed.sh ios
 
       - uses: subosito/flutter-action@v2
         with:
@@ -166,6 +196,9 @@ jobs:
           flutter pub get
           flutter gen-l10n
           dart run build_runner build
+
+      - name: Prepare media_kit iOS Headers
+        run: bash scripts/prepare_media_kit_ios_headers.sh
 
       - name: Build iOS without code signing
         shell: bash
@@ -183,47 +216,6 @@ jobs:
           path: ios-v2-build.log
           if-no-files-found: warn
           retention-days: 14
-
-  native-log-typecheck:
-    if: >-
-      github.event.head_commit.message != 'chore: purge obsolete workflow history'
-    name: Typecheck native download logger
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Typecheck the production Foundation logger
-        run: |
-          python3 - <<'PYCODE'
-          from pathlib import Path
-          source = Path('ios/Runner/DownloadNativeWaitingQueue.swift').read_text()
-          logger = source[source.index('enum DownloadNativeDiagnosticLog'):source.index('import ObjectiveC')]
-          stub = 'enum DownloadNativeWaitingQueue { static func taskId(from task: URLSessionTask) -> String? { nil } }'
-          Path('/tmp/download-log.swift').write_text('import Foundation\n' + logger + stub)
-          PYCODE
-          swiftc -typecheck /tmp/download-log.swift
-
-      - name: Compile and exercise native queue safety helpers
-        run: |
-          python3 test/native/ios_native_download_safety_test.py
-          python3 test/native/continued_processing_lifecycle_test.py
-          python3 test/native/ios_retry_metadata_test.py
-          python3 test/native/ios_range_handoff_test.py
-
-      - name: Compile and exercise production callback compatibility
-        run: |
-          swiftc ios/Runner/DownloadCallbackCompatibility.swift test/native/dm26_compatibility_test.swift -o /tmp/dm26-compatibility-test
-          /tmp/dm26-compatibility-test
-
-      - name: Exercise continued-processing manga transport integration
-        run: |
-          read -r downloader_version downloader_sha < <(ruby -ryaml -e 'entry = YAML.safe_load(File.read("pubspec.lock")).fetch("packages").fetch("background_downloader"); puts [entry.fetch("version"), entry.fetch("description").fetch("sha256")].join(" ")')
-          mkdir -p "$RUNNER_TEMP/background_downloader"
-          archive="$RUNNER_TEMP/background_downloader.tar.gz"
-          curl --fail --silent --show-error --location "https://pub.dev/api/archives/background_downloader-$downloader_version.tar.gz" -o "$archive"
-          printf '%s  %s\n' "$downloader_sha" "$archive" | shasum -a 256 -c
-          tar -xzf "$archive" -C "$RUNNER_TEMP/background_downloader"
-          ruby scripts/test_downloader_ios_patch_compatibility.rb "$RUNNER_TEMP/background_downloader"
-          BACKGROUND_DOWNLOADER_PLUGIN_ROOT="$RUNNER_TEMP/background_downloader" python3 test/native/continued_download_session_test.py
 
   cleanup-obsolete-workflows:
     name: Clean obsolete workflow history

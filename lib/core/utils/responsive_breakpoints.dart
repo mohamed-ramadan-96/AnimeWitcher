@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../platform/platform_capabilities.dart';
+
 enum DeviceScreenType { mobile, tablet, desktop }
 
 bool _leanbackDevice = false;
@@ -116,6 +118,7 @@ class ResponsiveBreakpoints {
   }
 
   static bool isDesktopPlatform() {
+    if (PlatformCapabilities.current.isTizen) return false;
     return kIsWeb ||
         defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.windows ||
@@ -275,6 +278,7 @@ extension ResponsiveContext on BuildContext {
   bool get isDesktopLandscape => ResponsiveBreakpoints.isDesktopLandscape(this);
   bool get isTv =>
       _leanbackDevice ||
+      PlatformCapabilities.current.isTizen ||
       MediaQuery.maybeNavigationModeOf(this) == NavigationMode.directional ||
       (Platform.isAndroid &&
           MediaQuery.of(this).size.aspectRatio > 1.0 &&

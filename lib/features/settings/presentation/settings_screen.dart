@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/extensions/base_provider.dart';
 import '../../../core/extensions/extension_manager.dart';
 import '../../../core/extensions/providers/animewitcher_native_provider.dart';
+import '../../../core/platform/platform_capabilities.dart';
 import '../../../core/utils/layout_constants.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
 import '../../../core/utils/window_controls_inset.dart';
@@ -22,6 +24,8 @@ import '../../../core/providers/anime_data_source_settings_provider.dart';
 import '../../../core/providers/device_info_provider.dart';
 import '../../../shared/widgets/tv_entry_focus.dart';
 import '../../../core/providers/interface_effects_provider.dart';
+import '../../../core/services/download_v2/download_v2_provider.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/theme/theme_provider.dart';
 
 import '../../../shared/widgets/live_previews.dart';
@@ -50,6 +54,7 @@ import '../../home/presentation/latest_episodes_provider.dart';
 import '../../../shared/widgets/app_layout_picker.dart';
 import '../../../shared/widgets/glass_dialog.dart';
 import '../../player/data/anime4k.dart';
+import '../../player/presentation/local_video_launcher.dart';
 import 'widgets/anime4k_dialog.dart';
 
 /// Categories shared by the Settings index and the desktop panes.
@@ -144,6 +149,17 @@ const _settingsGroups = <_SettingsGroupSpec>[
   ),
 ];
 
+List<SettingsSection> _visibleSettingsSections(
+  List<SettingsSection> sections,
+) {
+  if (PlatformCapabilities.current.supportsBackgroundDownloads) {
+    return sections;
+  }
+  return sections
+      .where((section) => section != SettingsSection.downloads)
+      .toList(growable: false);
+}
+
 String _settingsAccountTitle(BuildContext context) => appText(
   context,
   english: 'Account and privacy',
@@ -159,6 +175,8 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final canPop = Navigator.of(context).canPop();
+    void playLocalVideo() =>
+        unawaited(ref.read(localVideoLauncherProvider).open(context));
     final title =
         _section?.title(context) ?? AppLocalizations.of(context)!.settings;
     final (header, heading) = _settingsHeader(context, title, canPop);
@@ -179,6 +197,7 @@ class SettingsScreen extends ConsumerWidget {
         ref,
         heading: heading,
         topInset: topInset,
+        playLocalVideo: playLocalVideo,
       ),
     );
     return Scaffold(
@@ -216,12 +235,23 @@ class SettingsScreen extends ConsumerWidget {
                                   builder: (_) =>
                                       const AnimeWitcherAccountScreen(),
                                 ),
-                              for (final section in group.sections)
+                              for (final section in _visibleSettingsSections(
+                                group.sections,
+                              ))
                                 MoreDestination(
                                   icon: section.icon,
                                   label: section.title(context),
                                   builder: (_) =>
                                       SettingsGroupPane(section: section),
+                                ),
+                              if (supportsLocalVideoPlayback &&
+                                  group.sections.contains(
+                                    SettingsSection.reader,
+                                  ))
+                                MoreDestination.action(
+                                  icon: Icons.video_file_outlined,
+                                  label: localVideoActionTitle(context),
+                                  onPressed: playLocalVideo,
                                 ),
                             ],
                           ),
@@ -316,6 +346,7 @@ class SettingsScreen extends ConsumerWidget {
     WidgetRef ref, {
     required Widget? heading,
     required double topInset,
+    required VoidCallback playLocalVideo,
   }) {
     final section = _section;
     return Center(
@@ -343,8 +374,13 @@ class SettingsScreen extends ConsumerWidget {
                     english: group.english,
                     arabic: group.arabic,
                   ),
-                  sections: group.sections,
+                  sections: _visibleSettingsSections(group.sections),
                   includeAccount: group.includeAccount,
+                  onPlayLocalVideo:
+                      supportsLocalVideoPlayback &&
+                          group.sections.contains(SettingsSection.reader)
+                      ? playLocalVideo
+                      : null,
                 ),
           ],
         ),
@@ -371,15 +407,24 @@ class _SettingsLinks extends StatelessWidget {
     required this.title,
     required this.sections,
     this.includeAccount = false,
+    this.onPlayLocalVideo,
   });
 
   final String title;
   final List<SettingsSection> sections;
   final bool includeAccount;
+  final VoidCallback? onPlayLocalVideo;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final divider = Divider(
+      indent: 58,
+      endIndent: 18,
+      color: colors.onSurface.withValues(alpha: 0.1),
+      height: 1,
+      thickness: 0,
+    );
     return SettingsGroup(
       title: title,
       children: [
@@ -399,14 +444,7 @@ class _SettingsLinks extends StatelessWidget {
                   onTap: () => openAccountScreen(context),
                 ),
               for (final section in sections) ...[
-                if (includeAccount || section != sections.first)
-                  Divider(
-                    indent: 58,
-                    endIndent: 18,
-                    color: colors.onSurface.withValues(alpha: 0.1),
-                    height: 1,
-                    thickness: 0,
-                  ),
+                if (includeAccount || section != sections.first) divider,
                 SettingsTile(
                   key: ValueKey(section),
                   grouped: true,
@@ -419,6 +457,16 @@ class _SettingsLinks extends StatelessWidget {
                           : SettingsScreen._detail(section),
                     ),
                   ),
+                ),
+              ],
+              if (onPlayLocalVideo case final play?) ...[
+                divider,
+                SettingsTile(
+                  key: const ValueKey('settings-play-local-video'),
+                  grouped: true,
+                  icon: Icons.video_file_outlined,
+                  title: localVideoActionTitle(context),
+                  onTap: play,
                 ),
               ],
             ],
@@ -902,19 +950,20 @@ class _SettingsSectionView extends ConsumerWidget {
             arabic: 'التشغيل والتحكم',
           ),
         ),
-        SettingsTile(
-          icon: Icons.smart_display_rounded,
-          title: l10n.defaultPlayer,
-          subtitle: getPlayerDisplayName(
-            playerSettings.preferredPlayer,
-            l10n,
+        if (PlatformCapabilities.current.supportsExternalPlayers)
+          SettingsTile(
+            icon: Icons.smart_display_rounded,
+            title: l10n.defaultPlayer,
+            subtitle: getPlayerDisplayName(
+              playerSettings.preferredPlayer,
+              l10n,
+            ),
+            onTap: () => showDefaultPlayerDialog(
+              routeContext,
+              ref,
+              playerSettings.preferredPlayer,
+            ),
           ),
-          onTap: () => showDefaultPlayerDialog(
-            routeContext,
-            ref,
-            playerSettings.preferredPlayer,
-          ),
-        ),
         SettingsTile(
           icon: Icons.av_timer_rounded,
           title: l10n.seekDuration,
@@ -971,11 +1020,12 @@ class _SettingsSectionView extends ConsumerWidget {
             playerSettings.defaultResizeMode,
           ),
         ),
-        if (Platform.isWindows ||
-            Platform.isMacOS ||
-            Platform.isLinux ||
-            Platform.isAndroid ||
-            Platform.isIOS)
+        if (PlatformCapabilities.current.supportsAnime4k &&
+            (Platform.isWindows ||
+                Platform.isMacOS ||
+                Platform.isLinux ||
+                Platform.isAndroid ||
+                Platform.isIOS))
           _Anime4kQuickSettings(settings: playerSettings),
         SettingsToggleTile(
           key: const ValueKey('settings-decoding'),
@@ -1106,16 +1156,31 @@ class _SettingsSectionView extends ConsumerWidget {
     }
 
     List<Widget> downloads() {
+      if (!PlatformCapabilities.current.supportsBackgroundDownloads) {
+        return const <Widget>[];
+      }
       final english = appUsesEnglish(context);
+      final l10n = AppLocalizations.of(context)!;
       final settings = sectionRef.watch(
         generalSettingsProvider.select(
           (s) => (
             concurrency: s.downloadConcurrency,
             parts: s.downloadParallelParts,
             notifications: s.downloadNotifications,
+            iosBackgroundLocation: s.iosBackgroundLocationEnabled,
+            iosContinuedProcessing: s.iosContinuedProcessingEnabled,
           ),
         ),
       );
+      final showIosBackgroundLocation = !kIsWeb && Platform.isIOS;
+      final showIosContinuedProcessing =
+          !kIsWeb &&
+          Platform.isIOS &&
+          (sectionRef
+                  .watch(iosContinuedProcessingSupportedProvider)
+                  .asData
+                  ?.value ==
+              true);
       return [
         SettingsTile(
           icon: Icons.low_priority_rounded,
@@ -1142,8 +1207,37 @@ class _SettingsSectionView extends ConsumerWidget {
             english: english,
           ),
           onTap: () => showDownloadNotificationsDialog(routeContext, ref),
-          isLast: true,
+          isLast: !showIosBackgroundLocation && !showIosContinuedProcessing,
         ),
+        if (showIosBackgroundLocation)
+          SettingsToggleTile(
+            icon: Icons.location_on_rounded,
+            title: l10n.iosBackgroundLocationTitle,
+            subtitle: l10n.iosBackgroundLocationSubtitle,
+            value: settings.iosBackgroundLocation,
+            onChanged: (value) async {
+              final ok = await ref
+                  .read(generalSettingsProvider.notifier)
+                  .setIosBackgroundLocationEnabled(value);
+              if (!ok && routeContext.mounted) {
+                ref
+                    .read(notificationServiceProvider)
+                    .showError(l10n.iosBackgroundLocationPermissionDenied);
+              }
+            },
+            isLast: !showIosContinuedProcessing,
+          ),
+        if (showIosContinuedProcessing)
+          SettingsToggleTile(
+            icon: Icons.downloading_rounded,
+            title: l10n.iosContinuedProcessingTitle,
+            subtitle: l10n.iosContinuedProcessingSubtitle,
+            value: settings.iosContinuedProcessing,
+            onChanged: (value) => ref
+                .read(generalSettingsProvider.notifier)
+                .setIosContinuedProcessingEnabled(value),
+            isLast: true,
+          ),
       ];
     }
 
@@ -1386,12 +1480,12 @@ class _Anime4kQuickSettingsState extends ConsumerState<_Anime4kQuickSettings> {
           : () {
               if (_ready) showAnime4kDialog(context);
             },
-      below: !settings.anime4kEnabled && !_saving && !_failed
+      below: !settings.anime4kEnabled && !_failed
           ? null
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_saving || _failed) SettingsSaveFeedback(failed: _failed),
+                if (_failed) const SettingsSaveFeedback(failed: true),
                 if (settings.anime4kEnabled)
                   SettingsChoices<Anime4kMode>(
                     values: [

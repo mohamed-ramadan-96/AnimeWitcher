@@ -4,13 +4,15 @@ import UIKit
 import SwiftUI
 import UserNotifications
 import WebKit
+import Libgopeed
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var episodeOrientationChannel: FlutterEventChannel?
-  private var downloadContinuedProcessingChannel: FlutterMethodChannel?
-  private var downloadChunkProgressObserver: NSObjectProtocol?
-  private var downloadTaskProgressObserver: NSObjectProtocol?
+  private var libgopeedChannel: FlutterMethodChannel?
+  private var gopeedTaskEventForwarder: GopeedTaskEventForwarder?
+  private var continuedProcessingChannel: FlutterMethodChannel?
+  private var locationKeepAliveChannel: FlutterMethodChannel?
   private var liquidGlassPresenterChannel: FlutterMethodChannel?
   private var persistentGlassHeaderChannel: FlutterMethodChannel?
   private var persistentGlassHeaderController: ApplePersistentGlassHeaderNativeController?
@@ -21,8 +23,6 @@ import WebKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    DownloadNativeWaitingQueue.installLifecycleObservers()
-    DownloadNativeWaitingQueue.installUrlSessionHook()
     do {
       try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
       try AVAudioSession.sharedInstance().setActive(true)
@@ -36,22 +36,6 @@ import WebKit
     }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
-  }
-
-  /// URLSession wakes the process when a range finishes. The validated delegate
-  /// observer refills only persisted immutable ranges on the existing session.
-  /// Parent assembly and whole-episode scheduling remain with Dart/the plugin.
-  override func application(
-    _ application: UIApplication,
-    handleEventsForBackgroundURLSession identifier: String,
-    completionHandler: @escaping () -> Void
-  ) {
-    DownloadNativeWaitingQueue.installUrlSessionHook()
-    super.application(
-      application,
-      handleEventsForBackgroundURLSession: identifier,
-      completionHandler: completionHandler
-    )
   }
 
   // This is required to show notifications while the app is in the foreground
@@ -198,46 +182,110 @@ import WebKit
     }
     liquidGlassPresenterChannel = glassPresenter
 
-    let channel = FlutterMethodChannel(
-      name: "com.animewitcher.app/download_continued_processing",
+    let libgopeedTaskQueue = messenger.makeBackgroundTaskQueue?()
+    let gopeedChannel = FlutterMethodChannel(
+      name: "com.animewitcher.app/libgopeed",
+      binaryMessenger: messenger,
+      codec: FlutterStandardMethodCodec.sharedInstance(),
+      taskQueue: libgopeedTaskQueue
+    )
+    let taskEventForwarder = GopeedTaskEventForwarder(channel: gopeedChannel)
+    gopeedChannel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "start":
+        let arguments = call.arguments as? [String: Any]
+        let config = arguments?["cfg"] as? String
+        let port = UnsafeMutablePointer<Int>.allocate(capacity: 1)
+        defer { port.deallocate() }
+        var error: NSError?
+        if LibgopeedStart(config, port, &error) {
+          result(port.pointee)
+        } else {
+          result(
+            FlutterError(
+              code: "ERROR",
+              message: error?.localizedDescription ?? "Failed to start Libgopeed",
+              details: nil
+            )
+          )
+        }
+      case "stop":
+        LibgopeedStop()
+        result(nil)
+      case "getApiServerState":
+        result(LibgopeedGetAPIServerState())
+      case "startApiServer":
+        result(LibgopeedStartAPIServer())
+      case "stopApiServer":
+        result(LibgopeedStopAPIServer())
+      case "restartApiServer":
+        result(LibgopeedRestartAPIServer())
+      case "invoke":
+        let arguments = call.arguments as? [String: Any]
+        let method = arguments?["method"] as? String ?? ""
+        let path = arguments?["path"] as? String ?? ""
+        let query = arguments?["query"] as? String ?? ""
+        let body = arguments?["body"] as? String ?? ""
+        let requestID = (arguments?["requestID"] as? NSNumber)?.int64Value ?? 0
+        GopeedInvokeAsyncWithResult(method, path, query, body, requestID, result)
+      case "subscribeTaskEvents":
+        let arguments = call.arguments as? [String: Any]
+        let flutterMask = (arguments?["mask"] as? NSNumber)?.int64Value ?? 0
+        let liveActivityMask: Int64
+        if #available(iOS 16.2, *) {
+          liveActivityMask = LibgopeedLiveActivityTaskEventMask()
+        } else {
+          liveActivityMask = 0
+        }
+        let combinedMask = flutterMask | liveActivityMask
+        GopeedSubscribeTaskEventsWithForwarder(
+          combinedMask,
+          flutterMask,
+          combinedMask == 0 ? nil : taskEventForwarder
+        )
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    libgopeedChannel = gopeedChannel
+    gopeedTaskEventForwarder = taskEventForwarder
+
+    let bgContinuedChannel = FlutterMethodChannel(
+      name: "com.animewitcher.app/continued_processing",
       binaryMessenger: messenger
     )
-
-    channel.setMethodCallHandler { call, result in
-#if os(iOS)
-      if call.method == "promoteCompletedFile" {
-        guard let arguments = call.arguments as? [String: Any],
-              let source = arguments["sourcePath"] as? String,
-              let target = arguments["targetPath"] as? String,
-              let expected = arguments["expectedBytes"] as? NSNumber,
-              CFGetTypeID(expected) != CFBooleanGetTypeID(),
-              expected.int64Value >= 0,
-              expected.doubleValue == Double(expected.int64Value) else {
-          result(FlutterError(code: "INVALID_ARGUMENTS", message: "Absolute source/target paths and nonnegative expectedBytes are required", details: nil))
-          return
-        }
-        do {
-          try DownloadFilePromotion.promoteCompletedFile(
-            sourcePath: source, targetPath: target, expectedBytes: expected.int64Value
-          )
+    bgContinuedChannel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "isSupported":
+        if #available(iOS 26.0, *) {
           result(true)
-        } catch let error as DownloadFilePromotionError {
-          let details = error.errnoValue.map { ["errno": Int($0)] }
-          result(FlutterError(code: error.code, message: "Completed download could not be published safely", details: details))
-        } catch {
-          result(FlutterError(code: "PROMOTION_FAILED", message: "Completed download could not be published safely", details: nil))
+        } else {
+          result(false)
         }
-        return
-      }
-      if call.method == "availableDiskBytes" {
+      case "setEnabled":
+        let arguments = call.arguments as? [String: Any]
+        let enabled = arguments?["enabled"] as? Bool ?? false
+        if #available(iOS 26.0, *) {
+          GopeedContinuedProcessingManager.shared.setEnabled(enabled) { success in
+            result(success)
+          }
+        } else {
+          result(!enabled)
+        }
+      case "availableDiskBytes":
         guard let arguments = call.arguments as? [String: Any],
               let path = arguments["path"] as? String, !path.isEmpty else {
-          result(FlutterError(code: "INVALID_ARGUMENTS", message: "path is required", details: nil))
+          result(
+            FlutterError(
+              code: "INVALID_ARGUMENTS",
+              message: "path is required",
+              details: nil
+            )
+          )
           return
         }
         var directory = URL(fileURLWithPath: path)
-        // Assembly targets need not exist yet. Query their existing ancestor
-        // so Foundation measures the correct filesystem volume.
         while !FileManager.default.fileExists(atPath: directory.path), directory.path != "/" {
           directory.deleteLastPathComponent()
         }
@@ -250,266 +298,33 @@ import WebKit
         } else {
           result(nil)
         }
-        return
+      default:
+        result(FlutterMethodNotImplemented)
       }
-      if call.method == "configureDiagnosticLog" {
-        let arguments = call.arguments as? [String: Any] ?? [:]
-        DownloadNativeDiagnosticLog.configure(arguments["enabled"] as? Bool ?? false)
-        result(nil)
-        return
-      }
-      if call.method == "retryMetadataForRange" {
-        let arguments = call.arguments as? [String: Any] ?? [:]
-        result(DownloadNativeRetryMetadata.lookup(arguments))
-        return
-      }
-      if call.method == "forgetRangeRetryMetadata" {
-        let arguments = call.arguments as? [String: Any] ?? [:]
-        if let parent = arguments["parentTaskId"] as? String, parent.hasPrefix("aw_v2_") {
-          DownloadNativeRetryMetadata.removeParent(parent)
+    }
+    continuedProcessingChannel = bgContinuedChannel
+
+    let locationChannel = FlutterMethodChannel(
+      name: "com.animewitcher.app/location_keep_alive",
+      binaryMessenger: messenger
+    )
+    locationChannel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "requestPermission":
+        LocationKeepAliveManager.shared.requestPermission { authorized in
+          result(authorized)
         }
+      case "start":
+        LocationKeepAliveManager.shared.start()
         result(nil)
-        return
+      case "stop":
+        LocationKeepAliveManager.shared.stop()
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
       }
-      if call.method == "withdrawRangeParent" {
-        let arguments = call.arguments as? [String: Any] ?? [:]
-        result(DownloadNativeWaitingQueue.withdrawRangeParent(from: arguments))
-        return
-      }
-      if call.method == "claimRangeForDart" {
-        let arguments = call.arguments as? [String: Any] ?? [:]
-        result(DownloadNativeWaitingQueue.claimRangeForDart(from: arguments))
-        return
-      }
-      if call.method == "persistNativeQueue" || call.method == "persistWaitingQueue" {
-        let arguments = call.arguments as? [String: Any] ?? [:]
-        // Retry the complete preflight, never a partially installed seam.
-        DownloadNativeWaitingQueue.installUrlSessionHook()
-        let acceptedVersion = DownloadNativeWaitingQueue.persist(from: arguments)
-        if acceptedVersion >= 0 { DownloadNativeWaitingQueue.promoteMultipartIfPossible() }
-        // Persistence is not a native ownership claim. Acknowledge it even
-        // when native promotion is unavailable so Dart's scheduler can run.
-        result([
-          "acceptedVersion": acceptedVersion,
-          "nativePromotionAvailable": DownloadNativeWaitingQueue.nativePromotionAvailable,
-        ])
-        return
-      }
-
-      guard #available(iOS 26.0, *) else {
-        result(false)
-        return
-      }
-
-      guard let arguments = call.arguments as? [String: Any],
-            let taskId = arguments["taskId"] as? String else {
-        result(
-          FlutterError(
-            code: "INVALID_ARGUMENTS",
-            message: "taskId is required",
-            details: nil
-          )
-        )
-        return
-      }
-
-      Task { @MainActor in
-        do {
-          let manager = DownloadContinuedProcessingManager.shared
-
-          switch call.method {
-          case "start":
-            guard let displayName = arguments["displayName"] as? String else {
-              result(
-                FlutterError(
-                  code: "INVALID_ARGUMENTS",
-                  message: "displayName is required",
-                  details: nil
-                )
-              )
-              return
-            }
-
-            let progress =
-              (arguments["progress"] as? NSNumber)?.doubleValue ?? 0.0
-            let totalBytes =
-              (arguments["totalBytes"] as? NSNumber)?.int64Value ?? -1
-            let transferredBytes =
-              (arguments["transferredBytes"] as? NSNumber)?.int64Value ?? -1
-            let completedCount =
-              (arguments["completedCount"] as? NSNumber)?.intValue ?? 0
-            let batchTotal =
-              (arguments["batchTotal"] as? NSNumber)?.intValue ?? 1
-            let speedBytesPerSecond =
-              (arguments["speedBytesPerSecond"] as? NSNumber)?.doubleValue ?? 0
-            let currentIndex =
-              (arguments["currentIndex"] as? NSNumber)?.intValue ?? 0
-
-            let identifier = try manager.start(
-              taskId: taskId,
-              displayName: displayName,
-              progress: progress,
-              totalBytes: totalBytes,
-              transferredBytes: transferredBytes,
-              completedCount: completedCount,
-              batchTotal: batchTotal,
-              speedBytesPerSecond: speedBytesPerSecond,
-              currentIndex: currentIndex,
-              completedPages: (arguments["completedPages"] as? NSNumber)?.intValue,
-              totalPages: (arguments["totalPages"] as? NSNumber)?.intValue
-            )
-            if let identifier {
-              result(identifier)
-            } else {
-              result(false)
-            }
-
-          case "update":
-            let progress =
-              (arguments["progress"] as? NSNumber)?.doubleValue ?? 0.0
-            let transferredBytes =
-              (arguments["transferredBytes"] as? NSNumber)?.int64Value ?? -1
-            if !manager.acceptsDartUpdate(
-              inForeground: DownloadNativeWaitingQueue.acceptsDartOverlayUpdates(),
-              completedPages: (arguments["completedPages"] as? NSNumber)?.intValue,
-              taskId: taskId,
-              progress: progress,
-              transferredBytes: transferredBytes
-            ) {
-              result(true)
-              return
-            }
-            let totalBytes =
-              (arguments["totalBytes"] as? NSNumber)?.int64Value ?? -1
-            let active = manager.update(
-              taskId: taskId,
-              progress: progress,
-              totalBytes: totalBytes,
-              transferredBytes: transferredBytes,
-              completedCount: (arguments["completedCount"] as? NSNumber)?.intValue ?? -1,
-              batchTotal: (arguments["batchTotal"] as? NSNumber)?.intValue ?? -1,
-              speedBytesPerSecond: (arguments["speedBytesPerSecond"] as? NSNumber)?.doubleValue ?? -1,
-              displayName: arguments["displayName"] as? String ?? "",
-              currentIndex: (arguments["currentIndex"] as? NSNumber)?.intValue ?? -1,
-              completedPages: (arguments["completedPages"] as? NSNumber)?.intValue,
-              totalPages: (arguments["totalPages"] as? NSNumber)?.intValue
-            )
-            result(active)
-
-          case "finish":
-            let success = arguments["success"] as? Bool ?? false
-            let status = arguments["status"] as? String ?? "failed"
-            let endSession = arguments["endSession"] as? Bool ?? false
-            manager.finish(
-              taskId: taskId,
-              success: success,
-              status: status,
-              endSession: endSession
-            )
-            result(true)
-
-          case "stop":
-            manager.stop(
-              taskId: taskId,
-              endSession: arguments["endSession"] as? Bool ?? false
-            )
-            result(true)
-
-          default:
-            result(FlutterMethodNotImplemented)
-          }
-        } catch {
-          result(
-            FlutterError(
-              code: "CONTINUED_PROCESSING_ERROR",
-              message: error.localizedDescription,
-              details: nil
-            )
-          )
-        }
-      }
-#else
-      result(false)
-#endif
     }
-
-
-#if os(iOS)
-    if let previous = downloadChunkProgressObserver {
-      NotificationCenter.default.removeObserver(previous)
-    }
-    downloadChunkProgressObserver = NotificationCenter.default.addObserver(
-      forName: Notification.Name("AnimeWitcherBackgroundDownloaderChunkUpdate"),
-      object: nil,
-      queue: .main
-    ) { [weak channel] notification in
-      guard let values = notification.userInfo,
-            let parentTaskId = values["parentTaskId"] as? String,
-            let chunkTaskId = values["chunkTaskId"] as? String,
-            !parentTaskId.isEmpty,
-            !chunkTaskId.isEmpty else { return }
-
-      var arguments: [String: Any] = [
-        "parentTaskId": parentTaskId,
-        "chunkTaskId": chunkTaskId,
-      ]
-      if let progress = values["progress"] as? NSNumber {
-        arguments["progress"] = progress.doubleValue
-      }
-      if let status = values["status"] as? NSNumber {
-        arguments["status"] = status.intValue
-      }
-      if let written = values["writtenBytes"] as? NSNumber {
-        arguments["writtenBytes"] = written.int64Value
-      }
-      if let expected = values["expectedBytes"] as? NSNumber {
-        arguments["expectedBytes"] = expected.int64Value
-      }
-      if let attempt = values["attemptGeneration"] as? NSNumber {
-        arguments["attemptGeneration"] = attempt.intValue
-      }
-      if let speed = values["speedBytesPerSecond"] as? NSNumber {
-        arguments["speedBytesPerSecond"] = speed.doubleValue
-      }
-      if let completed = values["completed"] as? Bool {
-        arguments["completed"] = completed
-      }
-      channel?.invokeMethod("chunkUpdate", arguments: arguments)
-    }
-#endif
-
-#if os(iOS)
-    if let previous = downloadTaskProgressObserver {
-      NotificationCenter.default.removeObserver(previous)
-    }
-    downloadTaskProgressObserver = NotificationCenter.default.addObserver(
-      forName: Notification.Name("AnimeWitcherBackgroundDownloaderTaskUpdate"),
-      object: nil,
-      queue: .main
-    ) { [weak channel] notification in
-      guard let values = notification.userInfo,
-            let taskId = values["taskId"] as? String,
-            let trackingUrl = values["trackingUrl"] as? String,
-            !taskId.isEmpty,
-            !trackingUrl.isEmpty,
-            let written = values["writtenBytes"] as? NSNumber else { return }
-
-      var arguments: [String: Any] = [
-        "taskId": taskId,
-        "trackingUrl": trackingUrl,
-        "writtenBytes": written.int64Value,
-      ]
-      if let expected = values["expectedBytes"] as? NSNumber {
-        arguments["expectedBytes"] = expected.int64Value
-      }
-      if let speed = values["speedBytesPerSecond"] as? NSNumber {
-        arguments["speedBytesPerSecond"] = speed.doubleValue
-      }
-      channel?.invokeMethod("taskUpdate", arguments: arguments)
-    }
-#endif
-
-    downloadContinuedProcessingChannel = channel
+    locationKeepAliveChannel = locationChannel
 
     let anime3rbChannel = FlutterMethodChannel(
       name: "com.animewitcher.app/anime3rb_webview",
@@ -2089,7 +1904,6 @@ private final class AppleLiquidGlassPlatformView: NSObject, FlutterPlatformView 
     let parameters = args as? [String: Any]
     let cornerRadius = (parameters?["cornerRadius"] as? NSNumber)?.doubleValue ?? 999
     let requestedStyle = parameters?["style"] as? String ?? "regular"
-    let interactive = parameters?["interactive"] as? Bool ?? false
 
     rootView = UIView(frame: frame)
     rootView.backgroundColor = .clear
@@ -2338,9 +2152,11 @@ private final class AppleSearchGlassActionsPlatformView: NSObject, FlutterPlatfo
 }
 
 private func animeWitcherTopViewController() -> UIViewController? {
-  let scene = UIApplication.shared.connectedScenes
+  let windowScenes = UIApplication.shared.connectedScenes
     .compactMap { $0 as? UIWindowScene }
-    .first { $0.activationState == .foregroundActive }
+  let scene = windowScenes.first { $0.activationState == .foregroundActive }
+    ?? windowScenes.first { $0.activationState == .foregroundInactive }
+    ?? windowScenes.first
   let root = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
     ?? scene?.windows.first?.rootViewController
 
@@ -2742,8 +2558,8 @@ private struct AppleSearchFilterOverlay: View {
           .padding(16)
         }
         .frame(
-          width: min(geometry.size.width - 32, 560),
-          height: min(geometry.size.height * 0.82, 720)
+          width: max(0, min(geometry.size.width - 32, 560)),
+          height: max(0, min(geometry.size.height * 0.82, 720))
         )
         .background(
           Color.black.opacity(0.34),
@@ -2756,6 +2572,10 @@ private struct AppleSearchFilterOverlay: View {
     .tint(tintColor)
     .environment(\.layoutDirection, .rightToLeft)
   }
+}
+
+private final class WeakViewControllerBox {
+  weak var controller: UIViewController?
 }
 
 @available(iOS 26.0, *)
@@ -2774,20 +2594,26 @@ private func presentAppleSearchSort(
   let tintColor = Color(
     uiColor: animeWitcherUIColor(arguments["tintColor"], fallback: .systemBlue)
   )
-  var hostingController: UIHostingController<AppleSearchSortOverlay>?
+  let box = WeakViewControllerBox()
+  var didReply = false
+  let finish: (Any?) -> Void = { payload in
+    guard !didReply else { return }
+    didReply = true
+    if let controller = box.controller {
+      controller.dismiss(animated: true) { result(payload) }
+    } else {
+      result(payload)
+    }
+  }
   let overlay = AppleSearchSortOverlay(
     items: items,
     initialValue: initialValue,
     tintColor: tintColor,
-    onCancel: {
-      hostingController?.dismiss(animated: true) { result(nil) }
-    },
-    onApply: { value in
-      hostingController?.dismiss(animated: true) { result(value) }
-    }
+    onCancel: { finish(nil) },
+    onApply: { value in finish(value) }
   )
   let host = UIHostingController(rootView: overlay)
-  hostingController = host
+  box.controller = host
   host.view.backgroundColor = .clear
   host.modalPresentationStyle = .overFullScreen
   host.modalTransitionStyle = .crossDissolve
@@ -2806,20 +2632,26 @@ private func presentAppleSearchFilters(
   let tintColor = Color(
     uiColor: animeWitcherUIColor(arguments["tintColor"], fallback: .systemBlue)
   )
-  var hostingController: UIHostingController<AppleSearchFilterOverlay>?
+  let box = WeakViewControllerBox()
+  var didReply = false
+  let finish: (Any?) -> Void = { payload in
+    guard !didReply else { return }
+    didReply = true
+    if let controller = box.controller {
+      controller.dismiss(animated: true) { result(payload) }
+    } else {
+      result(payload)
+    }
+  }
   let overlay = AppleSearchFilterOverlay(
     options: options,
     initialValue: initialValue,
     tintColor: tintColor,
-    onCancel: {
-      hostingController?.dismiss(animated: true) { result(nil) }
-    },
-    onApply: { value in
-      hostingController?.dismiss(animated: true) { result(value) }
-    }
+    onCancel: { finish(nil) },
+    onApply: { value in finish(value) }
   )
   let host = UIHostingController(rootView: overlay)
-  hostingController = host
+  box.controller = host
   host.view.backgroundColor = .clear
   host.modalPresentationStyle = .overFullScreen
   host.modalTransitionStyle = .crossDissolve
@@ -3016,7 +2848,7 @@ private final class Anime3rbNativeWebViewBridge: NSObject {
       if let sessionRef, self.activeSession === sessionRef {
         self.activeSession = nil
       }
-      if let outcome, let solvedWebView, let origin = Self.originString(for: url) {
+      if outcome != nil, let solvedWebView, let origin = Self.originString(for: url) {
         self.parkWebView(solvedWebView, origin: origin)
       }
       result(outcome)
@@ -3337,7 +3169,10 @@ private final class Anime3rbNativeChallengeSession: NSObject,
 
     // Keep WKWebView completely untouched: no customUserAgent override,
     // no WKScriptMessageHandler, no WKUserScript.
-    let wv = WKWebView(frame: UIScreen.main.bounds, configuration: config)
+    let initialBounds = animeWitcherTopViewController()?.view.window?.windowScene?.screen.bounds
+      ?? animeWitcherTopViewController()?.view.bounds
+      ?? CGRect(x: 0, y: 0, width: 390, height: 844)
+    let wv = WKWebView(frame: initialBounds, configuration: config)
     wv.navigationDelegate = self
     wv.uiDelegate = self
     wv.allowsBackForwardNavigationGestures = false

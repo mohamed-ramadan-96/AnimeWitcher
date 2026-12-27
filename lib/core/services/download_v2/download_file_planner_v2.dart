@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -39,24 +40,103 @@ Future<DownloadSourceMetadataV2?> probeDownloadSourceV2(
   Dio dio,
   String url, {
   Map<String, String>? headers,
+}) => _probeDownloadSourceV2(dio, url, headers: headers);
+
+/// A confirmation owns exactly one metadata attempt, not the shared client
+/// or the eventual download. Retiring it prevents any later probe phase.
+final class DownloadSourceProbeAttemptV2 {
+  DownloadSourceProbeAttemptV2(
+    Dio dio,
+    String url, {
+    Map<String, String>? headers,
+    bool Function()? canContinue,
+  }) : _abort = _DownloadProbeAbortV2(canContinue) {
+    result = Future.any([
+      _probeDownloadSourceV2(dio, url, headers: headers, abort: _abort),
+      _abort.canceled.future,
+    ]).timeout(
+      const Duration(seconds: 15),
+      onTimeout: () {
+        cancel();
+        return null;
+      },
+    );
+  }
+
+  final _DownloadProbeAbortV2 _abort;
+  late final Future<DownloadSourceMetadataV2?> result;
+
+  void cancel() => _abort.cancel();
+}
+
+final class _DownloadProbeAbortV2 {
+  _DownloadProbeAbortV2(this._canContinue);
+
+  final bool Function()? _canContinue;
+  final canceled = Completer<DownloadSourceMetadataV2?>();
+  CancelToken? _phase;
+
+  bool get isCanceled => canceled.isCompleted;
+
+  bool canContinue() {
+    if (isCanceled) return false;
+    if (_canContinue?.call() == false) {
+      cancel();
+      return false;
+    }
+    return true;
+  }
+
+  void begin(CancelToken token) => _phase = token;
+
+  void end(CancelToken token) {
+    if (identical(_phase, token)) _phase = null;
+  }
+
+  void cancel() {
+    if (isCanceled) return;
+    final token = _phase;
+    _phase = null;
+    canceled.complete(null);
+    token?.cancel();
+  }
+}
+
+Future<DownloadSourceMetadataV2?> _probeDownloadSourceV2(
+  Dio dio,
+  String url, {
+  Map<String, String>? headers,
+  _DownloadProbeAbortV2? abort,
 }) async {
   try {
+    if (abort?.canContinue() == false) return null;
     int? size;
     String? mimeType;
     String? filename;
     var finalUri = Uri.tryParse(url);
     var supportsRanges = false;
 
+    const headDeadline = Duration(seconds: 10);
+    final headProbe = CancelToken();
+    abort?.begin(headProbe);
     try {
       final response = await dio
           .head<dynamic>(
             url,
+            cancelToken: headProbe,
             options: Options(
               headers: {...?headers, 'Accept-Encoding': 'identity'},
               followRedirects: true,
             ),
           )
-          .timeout(const Duration(seconds: 10));
+          .timeout(
+            headDeadline,
+            onTimeout: () {
+              // Stop only this HEAD and leave the range fallback available.
+              headProbe.cancel();
+              throw TimeoutException('Future not completed', headDeadline);
+            },
+          );
       size = int.tryParse(response.headers.value('content-length') ?? '');
       mimeType = response.headers.value('content-type');
       filename = _dispositionFilenameV2(
@@ -69,12 +149,20 @@ Future<DownloadSourceMetadataV2?> probeDownloadSourceV2(
               ?.toLowerCase()
               .contains('bytes') ==
           true;
-    } catch (_) {}
+    } catch (_) {
+      // A HEAD deadline still permits the original range fallback.
+    } finally {
+      abort?.end(headProbe);
+    }
+    if (abort?.canContinue() == false) return null;
 
+    final rangeProbe = CancelToken();
+    abort?.begin(rangeProbe);
     try {
       final response = await dio
           .get<dynamic>(
             url,
+            cancelToken: rangeProbe,
             options: Options(
               headers: {
                 ...?headers,
@@ -112,7 +200,16 @@ Future<DownloadSourceMetadataV2?> probeDownloadSourceV2(
         final subscription = body.stream.listen(null);
         await subscription.cancel();
       }
-    } catch (_) {}
+    } catch (_) {
+      // A server can ignore Range, so this is still only a metadata probe.
+    } finally {
+      // The public body stream can stop without stopping its HTTP response.
+      // Release only this probe's underlying response, including when its
+      // headers fail validation or never arrive. Never cancel the shared Dio.
+      rangeProbe.cancel();
+      abort?.end(rangeProbe);
+    }
+    if (abort?.canContinue() == false) return null;
 
     if (filename == null) {
       try {
@@ -329,6 +426,8 @@ Future<String> downloadDestinationPathV2(
   required String filename,
   String? providerId,
   DownloadLogicalId? logicalId,
+  Iterable<String> occupiedPaths = const <String>[],
+  bool checkDiskCollisions = true,
 }) async {
   if (filename.isEmpty ||
       filename == '.' ||
@@ -350,17 +449,64 @@ Future<String> downloadDestinationPathV2(
     if (scope != null) ...['.providers', scope],
     title,
   ]);
-  final destinationFilename = logicalId == null
-      ? filename
-      : _filenameForLogicalDownloadV2(filename, logicalId);
-  return _pathBelowDownloadDirectoryV2(directory, <String>[
-    destinationFilename,
-  ]);
+  final caseInsensitive =
+      Platform.isWindows || Platform.isMacOS || Platform.isIOS;
+  String? documentsRoot;
+  Future<String> resolveKey(String rawPath) async {
+    var resolved = rawPath;
+    if (!p.isAbsolute(resolved) && Platform.isIOS) {
+      final root = documentsRoot ??=
+          (await getApplicationDocumentsDirectory()).path;
+      resolved = p.join(root, resolved);
+    }
+    final normalized = p.normalize(resolved);
+    return caseInsensitive ? normalized.toLowerCase() : normalized;
+  }
+
+  final occupiedKeys = <String>{};
+  for (final occupied in occupiedPaths) {
+    final trimmed = occupied.trim();
+    if (trimmed.isEmpty) continue;
+    occupiedKeys.add(await resolveKey(trimmed));
+  }
+
+  // Match Gopeed's UniqueName behavior: keep the exact server/planned filename
+  // without any hash suffix, appending " (1)", " (2)", ... only on collision.
+  for (var attempt = 0; ; attempt++) {
+    final suffix = attempt == 0 ? '' : ' ($attempt)';
+    final candidateName = _fitFilenameWithCollisionSuffixV2(
+      filename,
+      suffix,
+      maxBytes: 255,
+    );
+    final candidatePath = _pathBelowDownloadDirectoryV2(directory, <String>[
+      candidateName,
+    ]);
+    final candidateKey = await resolveKey(candidatePath);
+    if (occupiedKeys.contains(candidateKey)) {
+      continue;
+    }
+    if (checkDiskCollisions) {
+      String absoluteCandidate = candidatePath;
+      if (!p.isAbsolute(absoluteCandidate) && Platform.isIOS) {
+        final root = documentsRoot ??=
+            (await getApplicationDocumentsDirectory()).path;
+        absoluteCandidate = p.join(root, absoluteCandidate);
+      }
+      final existingType = await FileSystemEntity.type(
+        absoluteCandidate,
+        followLinks: false,
+      );
+      if (existingType != FileSystemEntityType.notFound) {
+        continue;
+      }
+    }
+    return candidatePath;
+  }
 }
 
-/// Gives background_downloader's Linux stitch writer its already-selected
-/// parent. The package's single-file writer creates directories itself;
-/// its parallel writer does not. Do not broaden this to stored custom paths.
+/// Ensures the parent directory exists for a planned Linux video path.
+/// Do not broaden this to stored custom paths.
 Future<void> prepareLinuxPackageVideoParentDirectoryV2({
   required String destinationPath,
   required DownloadLogicalId logicalId,
@@ -374,9 +520,7 @@ Future<void> prepareLinuxPackageVideoParentDirectoryV2({
   }
 
   final filename = p.basename(destinationPath);
-  final suffix = logicalId.value.substring(3, 15);
-  if (_safeServerFilenameV2(filename) == null ||
-      !p.basenameWithoutExtension(filename).endsWith('-$suffix')) {
+  if (_safeServerFilenameV2(filename) == null) {
     return;
   }
   final plannedRoot = p.normalize((await _downloadMediaRootsV2('anime')).single);
@@ -417,23 +561,28 @@ Future<void> prepareLinuxPackageVideoParentDirectoryV2({
   }
 }
 
-String _filenameForLogicalDownloadV2(
+String _fitFilenameWithCollisionSuffixV2(
   String filename,
-  DownloadLogicalId logicalId,
-) {
-  final digest = logicalId.value.startsWith('dl_')
-      ? logicalId.value.substring(3)
-      : logicalId.value;
-  final suffix = digest.length <= 12 ? digest : digest.substring(0, 12);
+  String suffix, {
+  required int maxBytes,
+}) {
+  if (suffix.isEmpty) {
+    return filename;
+  }
   final extension = p.extension(filename);
   final stem = filename.substring(0, filename.length - extension.length);
-  final marker = '-$suffix';
-  const maxBytes = 244; // leaves room for the transport ".assembling" suffix
-  final reservedBytes = utf8.encode('$marker$extension').length;
+  final reservedBytes = utf8.encode('$suffix$extension').length;
   final maxStemBytes = maxBytes - reservedBytes;
+  if (maxStemBytes <= 0) {
+    throw ArgumentError.value(
+      filename,
+      'filename',
+      'Filename limit too small for duplicate suffix',
+    );
+  }
   final boundedStem = _utf8Prefix(stem, maxStemBytes);
   final safeStem = boundedStem.isEmpty ? 'video' : boundedStem;
-  return '$safeStem$marker$extension';
+  return '$safeStem$suffix$extension';
 }
 
 String _utf8Prefix(String value, int maxBytes) {
