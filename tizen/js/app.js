@@ -131,14 +131,63 @@ function catalogQuery(offset, limit) {
     limit: limit
   });
 }
+function moviesQuery(limit) {
+  /* Same as Flutter global ranking movies: type=فيلم, mal_rank order.
+     Verified live against Firestore REST (composite index exists). */
+  return runQuery({
+    from: [{ collectionId: 'anime_list' }],
+    select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details']
+      .map(function (f) { return { fieldPath: f }; }) },
+    where: { fieldFilter: { field: { fieldPath: 'type' }, op: 'EQUAL',
+             value: { stringValue: 'فيلم' } } },
+    orderBy: [{ field: { fieldPath: 'details.mal_rank' }, direction: 'ASCENDING' }],
+    limit: limit
+  });
+}
+/* Latest episodes mirror Flutter getLatestHomeEpisodes: official 'recent'
+   Algolia index (newest first), app id/key from Settings/constants
+   search_settings, exactly as _refreshRemoteConstants reads them. */
+function latestEpisodesQuery(limit) {
+  return getDoc('Settings/constants').then(function (doc) {
+    var ss = (doc && doc.search_settings) || {};
+    var appId = ss.app_id_v3 || ss.app_id || '';
+    var apiKey = ss.api_key || ss.search_api_key || '';
+    if (!appId || !apiKey || ss.is_search_active === false) return [];
+    return fetchJson('https://' + appId + '-dsn.algolia.net/1/indexes/recent/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json',
+                 'X-Algolia-Application-Id': appId,
+                 'X-Algolia-API-Key': apiKey },
+      body: JSON.stringify({ params: 'query=&hitsPerPage=' + limit +
+                             '&page=0&attributesToHighlight=[]' })
+    }).then(function (res) {
+      return (res.hits || []).map(function (h) {
+        return {
+          _id: h.anime_id || h.name || '',
+          name: h.name || h.title || '',
+          poster_uri: h.poster_uri || h.poster_url_aniList || '',
+          poster: h.poster || {},
+          type: h.type || '',
+          _epId: h.episode_id || '',
+          _epName: h.episode_name ||
+            (h.episode_number != null ? 'الحلقة ' + h.episode_number : '')
+        };
+      }).filter(function (i) { return i._id; });
+    });
+  });
+}
+function orEmpty(p) { return p.catch(function () { return []; }); }
 function loadHome() {
   show('home');
   $('home-loading').classList.remove('hidden');
-  Promise.all([catalogQuery(0, 24), catalogQuery(24, 24)])
+  Promise.all([orEmpty(latestEpisodesQuery(24)), catalogQuery(0, 24),
+               orEmpty(moviesQuery(24)), catalogQuery(24, 24)])
     .then(function (res) {
       homeRows = [
-        { title: 'الأعلى تقييمًا', items: res[0] },
-        { title: 'المزيد من الأعلى تقييمًا', items: res[1] }
+        { title: 'آخر الحلقات', items: res[0] },
+        { title: 'الأعلى تقييمًا', items: res[1] },
+        { title: 'أفلام', items: res[2] },
+        { title: 'المزيد من الأعلى تقييمًا', items: res[3] }
       ].filter(function (r) { return r.items.length; });
       $('home-loading').classList.add('hidden');
       renderHome();
@@ -164,6 +213,12 @@ function renderHome() {
       t.className = 't';
       t.textContent = titleOf(item);
       card.appendChild(t);
+      if (item._epName) {
+        var sub = document.createElement('div');
+        sub.className = 's';
+        sub.textContent = item._epName;
+        card.appendChild(sub);
+      }
       track.appendChild(card);
     });
     rowEl.appendChild(track);
@@ -184,7 +239,9 @@ function moveHome(dx, dy) {
 }
 
 /* ---------- details + episodes ---------- */
+var pendingEpisodeId = '';
 function openDetails(item) {
+  pendingEpisodeId = item._epId || '';
   currentAnime = item;
   show('details');
   $('details-poster').src = posterOf(item);
@@ -247,6 +304,18 @@ function finishEpisodes() {
   epFocus = 0;
   $('details-loading').classList.add('hidden');
   renderEpisodes();
+  /* From latest row: jump straight to that episode's servers. */
+  if (pendingEpisodeId) {
+    var want = String(pendingEpisodeId);
+    pendingEpisodeId = '';
+    for (var i = 0; i < episodes.length; i++) {
+      if (String(episodes[i].id) === want) {
+        epFocus = i;
+        openServers(episodes[i]);
+        break;
+      }
+    }
+  }
 }
 function renderEpisodes() {
   var wrap = $('episodes');

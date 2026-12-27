@@ -13,9 +13,13 @@ a TV with ~200 MB free. Nothing is cached to disk by the app itself.
 
 ## What works (v0.1 skeleton)
 
-- Home: two poster rows from Firestore `anime_list` ordered by
-  `details.mal_rank` (same query family as the Flutter ranking page),
-  D-pad navigation (RTL-aware) with visible focus.
+- Home rows: «آخر الحلقات» (official Algolia `recent` index, newest
+  first, app id/key read live from Firestore `Settings/constants`
+  `search_settings` like the Flutter app; cards show episode name, OK
+  jumps straight to that episode's servers), «الأعلى تقييمًا» and
+  «أفلام» (Firestore `anime_list`, movies filtered `type=فيلم`, both
+  ordered by `details.mal_rank`), D-pad navigation (RTL-aware) with
+  visible focus. A failed row is dropped, never blocks the others.
 - Details: title/story/poster from `anime_list/{id}`, episode list from
   `anime_list/{id}/episodes` (fallback `episodes_summery/summery`).
 - Servers: `episodes/{id}/servers2/all_servers`, fallback `servers`
@@ -29,11 +33,11 @@ a TV with ~200 MB free. Nothing is cached to disk by the app itself.
 
 - **GoFile** servers: rejected with a message. Needs the account-token +
   content-API flow from `witanime_playback.dart`. Pick an MF/PD/ST server.
-- Search (Algolia; key is fetched from Firestore `Settings/constants`
-  `search_settings` in the Flutter app — port that next), library, account
-  sync, continue-watching, subtitles, quality switching, next-episode.
-- Home rows are ranking-based; the official home sections
-  (`Settings/home_sections2` + Algolia indexes) are not ported yet.
+- Search UI, library, account sync, continue-watching, subtitles,
+  quality switching, next-episode. (Algolia key fetch from
+  `Settings/constants` is ported for the latest row; search can reuse it.)
+- Official home sections (`Settings/home_sections2`) beyond latest /
+  top-rated / movies are not ported yet.
 - Episode grid renders at most 400 episodes, no paging yet.
 
 ## Data layer notes (from the Flutter app)
