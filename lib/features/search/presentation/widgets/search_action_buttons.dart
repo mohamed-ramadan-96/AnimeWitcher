@@ -93,12 +93,28 @@ class _SearchActionButtonsState extends State<SearchActionButtons> {
       visibleControls: visibleControls,
     );
 
+    // On TV (explicit focus nodes) sort/filter get the same gray
+    // rounded surface as the voice mic beside them, so the three
+    // header icons match; off TV they stay plain as before.
+    Widget surfaced(FocusNode? node, Widget child) => node == null
+        ? child
+        : Container(
+            decoration: BoxDecoration(
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+                  .withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: child,
+          );
+
     Widget ringed(FocusNode? node, Widget child) => node == null
         ? child
         : TvFocusRing(
             focusNode: node,
-            borderRadius: BorderRadius.circular(height / 2),
-            child: child,
+            borderRadius: BorderRadius.circular(14),
+            child: surfaced(node, child),
           );
 
     Widget sortButton() {
