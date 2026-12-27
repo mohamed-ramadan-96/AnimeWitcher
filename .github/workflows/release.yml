@@ -9,11 +9,11 @@ on:
         default: false
         type: boolean
       android_target:
-        description: 'Android APK to build: both, phone (arm64) only, or tv (armeabi-v7a) only'
+        description: 'Target: both/phone/tv Android APKs, wgt (Samsung Tizen only), or all (Android both + WGT)'
         required: true
         default: both
         type: choice
-        options: [both, phone, tv]
+        options: [both, phone, tv, wgt, all]
       publish_after_build:
         description: 'Publish after builds pass (false leaves a draft for review)'
         required: true
@@ -77,7 +77,7 @@ jobs:
   create_release:
     name: Create Draft Release
     needs: version
-    if: ${{ !inputs.android_artifact_only }}
+    if: ${{ !inputs.android_artifact_only && inputs.android_target != 'wgt' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -132,7 +132,7 @@ jobs:
     needs: [version, create_release]
     if: >-
       ${{
-        always() && !cancelled() &&
+        always() && !cancelled() && inputs.android_target != 'wgt' &&
         github.ref == 'refs/heads/main' && needs.version.result == 'success' &&
         ((github.event_name == 'workflow_dispatch' && inputs.android_artifact_only) ||
         (needs.create_release.result == 'success' &&
@@ -275,7 +275,7 @@ jobs:
   upload_android:
     name: Upload Signed Android to Draft
     needs: [version, create_release, android]
-    if: ${{ !inputs.android_artifact_only }}
+    if: ${{ !inputs.android_artifact_only && inputs.android_target != 'wgt' }}
     runs-on: ubuntu-latest
     steps:
       - name: Download verified APK
@@ -306,6 +306,36 @@ jobs:
           omitBodyDuringUpdate: true
           omitNameDuringUpdate: true
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  wgt:
+    name: Samsung Tizen WGT Build
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.android_target == 'wgt' || inputs.android_target == 'all') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Unsigned on purpose: the user's installer signs the WGT itself.
+      - name: Package WGT
+        run: |
+          set -euo pipefail
+          cd tizen
+          zip -r ../animewitcher.wgt config.xml index.html icon.png css js
+          cd ..
+          test -s animewitcher.wgt
+          unzip -l animewitcher.wgt
+
+      - name: Upload WGT artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: animewitcher-wgt
+          path: animewitcher.wgt
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
 
   ios:
     name: iOS Build (Unsigned)
@@ -749,7 +779,7 @@ jobs:
 
   publish_release:
     name: Publish Release
-    needs: [version, create_release, android, upload_android, ios, macos, windows, linux]
+    needs: [version, create_release, android, upload_android, wgt, ios, macos, windows, linux]
     if: >-
       ${{
         always() &&
@@ -757,6 +787,7 @@ jobs:
          (inputs.publish_after_build && !inputs.android_artifact_only)) &&
         needs.create_release.result == 'success' &&
         needs.android.result == 'success' && needs.upload_android.result == 'success' &&
+        (needs.wgt.result == 'success' || needs.wgt.result == 'skipped') &&
         (needs.ios.result == 'success' || needs.ios.result == 'skipped') &&
         (needs.macos.result == 'success' || needs.macos.result == 'skipped') &&
         (needs.windows.result == 'success' || needs.windows.result == 'skipped') &&

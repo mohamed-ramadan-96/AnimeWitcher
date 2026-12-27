@@ -1546,8 +1546,14 @@ function sha256Hex(ascii) {
 }
 var goFileTokenCache = { token: '', expires: 0 };
 function goFileToken(forceNew) {
-  if (!forceNew && goFileTokenCache.token && Date.now() < goFileTokenCache.expires)
+  if (!forceNew && goFileTokenCache.token && Date.now() < goFileTokenCache.expires) {
+    /* Re-arm the cookie on cache hits too: server probing creates the
+       token and restores player.goFileCookie to '', so playback used
+       the cached token with NO cookie and GoFile served an HTML page
+       to AVPlay («player doesn't support it»). */
+    player.goFileCookie = 'accountToken=' + goFileTokenCache.token;
     return Promise.resolve(goFileTokenCache.token);
+  }
   var attempt = function () {
     return fetchJson('https://api.gofile.io/accounts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
@@ -1606,7 +1612,9 @@ function resolveGoFile(link) {
   /* Direct CDN link still needs the accountToken cookie (verified:
      without it GoFile 302-redirects to an HTML page). */
   if (/\.gofile\.io\/download\//i.test(link))
-    return goFileToken().then(function () { return { url: link, size: 0 }; });
+    return goFileToken().then(function (t) {
+      return { url: link, size: 0, cookie: 'accountToken=' + t };
+    });
   var m = link.match(/gofile\.io\/(?:d|c|f)\/([A-Za-z0-9_-]+)/i) ||
           link.match(/gofile\.io\/([A-Za-z0-9_-]+)\/?$/i);
   if (!m) return Promise.reject(new Error('GoFile: رابط غير مفهوم، اختر سيرفرًا آخر'));
@@ -1652,7 +1660,8 @@ function resolveGoFile(link) {
         var direct = goFileDirect(items[i]);
         if (direct && isDirectMedia(direct) &&
             !/\.(zip|rar|7z)(\?|$)/i.test(items[i].name || direct))
-          return { url: direct, size: parseSizeBytes(items[i].size) };
+          return { url: direct, size: parseSizeBytes(items[i].size),
+                   cookie: 'accountToken=' + res._token };
       }
       throw new Error('GoFile: لم يتم العثور على فيديو قابل للتشغيل، اختر سيرفرًا آخر');
     });
@@ -1709,8 +1718,10 @@ function saveProgress() {
   }
   storeSet('aw_cw', list.slice(0, 30));
 }
-function playServer(server, ep) {
+function playServer(server, ep, noFallback) {
   serverProbeGen++;  /* stop pending server probes; playback owns bandwidth */
+  noFallbackFlag = !!noFallback;
+  player.playing = false;
   var epLabel = ep ? ep.label : '';
   player.ep = ep || null;
   player.resumeAt = pendingResumeAt || 0;
@@ -1726,7 +1737,8 @@ function playServer(server, ep) {
   $('player-title').textContent = titleOf(currentAnime) + ' — ' + epLabel;
   playerMsg('جارٍ تجهيز التشغيل…');
   playerUiShow();
-  resolveStream(server).then(function (url) {
+  resolveStreamMeta(server).then(function (meta) {
+    var url = meta.url;
     var av = avplay();
     if (!av) { playerMsg('AVPlay غير متاح (خارج التلفاز؟) الرابط: ' + url); return; }
     try { av.stop(); } catch (e) {}
@@ -1770,10 +1782,14 @@ function playServer(server, ep) {
           gotoEpisode(1);
         } else { stopPlayer(); show('details'); buildEpisodes(); }
       },
-      onerror: function (err) { playerMsg('خطأ في التشغيل: ' + err); }
+      onerror: function (err) {
+        if (!player.playing) playbackFallback(server, ep, err);
+        else playerMsg('خطأ في التشغيل: ' + err);
+      }
     });
-    if (player.goFileCookie) {
-      try { av.setStreamingProperty('COOKIE', player.goFileCookie); } catch (e) {}
+    var cookie = meta.cookie || player.goFileCookie;
+    if (cookie) {
+      try { av.setStreamingProperty('COOKIE', cookie); } catch (e) {}
       try { av.setStreamingProperty('USER_AGENT',
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
         '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'); } catch (e) {}
@@ -1793,8 +1809,42 @@ function playServer(server, ep) {
       applySubtitles(true);
       refreshPlayerBtns();
       playerMsg('');
-    }, function (err) { playerMsg('تعذر تجهيز الفيديو: ' + err); });
-  }).catch(function (e) { playerMsg(e.message); });
+    }, function (err) { playbackFallback(server, ep, err); });
+  }).catch(function (e) {
+    if (!playbackFallback(server, ep, e.message)) playerMsg(e.message);
+  });
+}
+/* AVPlay rejected the stream (e.g. GoFile HTML redirect if the cookie
+   was refused): switch once to same-quality MF/PD from this episode's
+   server list instead of dead-ending on an error. */
+var noFallbackFlag = false;
+function playbackFallback(server, ep, err) {
+  var state = '';
+  try { var av = avplay(); if (av) state = av.getState(); } catch (e) {}
+  var detail = ' (' + err + (state ? ' / ' + state : '') + ')';
+  if (!noFallbackFlag && ep && servers && servers.length) {
+    var fam = serverFamily(server.name);
+    var alt = null;
+    ['MF', 'PD'].forEach(function (want) {
+      if (alt) return;
+      servers.forEach(function (sv) {
+        if (!alt && serverFamily(sv.name) === want &&
+            sv.quality === server.quality) alt = sv;
+      });
+    });
+    if (!alt) servers.forEach(function (sv) {
+      if (!alt && serverFamily(sv.name) !== fam &&
+          ['MF', 'PD'].indexOf(serverFamily(sv.name)) !== -1) alt = sv;
+    });
+    if (alt) {
+      showToast('تعذر تشغيل سيرفر ' + server.name + detail +
+                '، تم التبديل إلى ' + alt.name + ' ' + alt.quality);
+      playServer(alt, ep, true);
+      return true;
+    }
+  }
+  playerMsg('تعذر تشغيل الفيديو' + detail + ' — جرّب سيرفرًا آخر');
+  return false;
 }
 function hideAutoplay() {
   $('autoplay-countdown').classList.add('hidden');
