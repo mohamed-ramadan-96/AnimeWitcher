@@ -24,6 +24,7 @@ import 'widgets/settings_widgets.dart';
 import 'widgets/witanime_account_section.dart';
 import '../../../core/utils/responsive_breakpoints.dart';
 import '../../../shared/widgets/tv_entry_focus.dart';
+import '../../../shared/widgets/tv_focus_ring.dart';
 
 final _accountEmailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
@@ -43,6 +44,158 @@ class _AnimeWitcherAccountScreenState
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
+  // Deterministic TV traversal: geometric traversal from the wide fields
+  // skipped stops and the segmented toggle halves had no visible focus.
+  // Every form stop owns a node; arrows walk this explicit order.
+  late final _signInModeNode = FocusNode(
+    debugLabel: 'account sign-in mode',
+    onKeyEvent: _formKeyHandler(
+      right: () => _createModeNode,
+      left: () => _createModeNode,
+      down: () => _firstFieldNode,
+    ),
+  );
+  late final _createModeNode = FocusNode(
+    debugLabel: 'account create mode',
+    onKeyEvent: _formKeyHandler(
+      right: () => _signInModeNode,
+      left: () => _signInModeNode,
+      down: () => _firstFieldNode,
+    ),
+  );
+  late final _nameNode = FocusNode(
+    debugLabel: 'account name',
+    onKeyEvent: _formKeyHandler(
+      up: () => _modeNode,
+      down: () => _emailNode,
+    ),
+  );
+  late final _emailNode = FocusNode(
+    debugLabel: 'account email',
+    onKeyEvent: _formKeyHandler(
+      up: () =>
+          _mode == _AccountFormMode.createAccount ? _nameNode : _modeNode,
+      down: () => _passwordNode,
+    ),
+  );
+  late final _passwordNode = FocusNode(
+    debugLabel: 'account password',
+    onKeyEvent: _formKeyHandler(
+      up: () => _emailNode,
+      down: () => _mode == _AccountFormMode.createAccount
+          ? _confirmNode
+          : _submitNode,
+    ),
+  );
+  late final _confirmNode = FocusNode(
+    debugLabel: 'account confirm',
+    onKeyEvent: _formKeyHandler(
+      up: () => _passwordNode,
+      down: () => _submitNode,
+    ),
+  );
+  late final _submitNode = FocusNode(
+    debugLabel: 'account submit',
+    onKeyEvent: _formKeyHandler(
+      up: () => _mode == _AccountFormMode.createAccount
+          ? _confirmNode
+          : _passwordNode,
+      down: () => _mode == _AccountFormMode.createAccount
+          ? null
+          : _forgotNode,
+    ),
+  );
+  late final _forgotNode = FocusNode(
+    debugLabel: 'account forgot',
+    onKeyEvent: _formKeyHandler(up: () => _submitNode),
+  );
+  late final _resendNode = FocusNode(
+    debugLabel: 'account resend',
+    onKeyEvent: _formKeyHandler(
+      up: () => _passwordNode,
+      down: () => _submitNode,
+    ),
+  );
+
+  FocusNode get _modeNode =>
+      _mode == _AccountFormMode.createAccount ? _createModeNode : _signInModeNode;
+  FocusNode get _firstFieldNode =>
+      _mode == _AccountFormMode.createAccount ? _nameNode : _emailNode;
+
+  List<FocusNode> get _formNodes => [
+    _signInModeNode,
+    _createModeNode,
+    _nameNode,
+    _emailNode,
+    _passwordNode,
+    _confirmNode,
+    _submitNode,
+    _forgotNode,
+    _resendNode,
+  ];
+
+  /// Arrow-key walk between explicit stops. Left/Right on the mode toggle
+  /// switches halves; in text fields they keep moving the caret.
+  KeyEventResult Function(FocusNode, KeyEvent) _formKeyHandler({
+    FocusNode? Function()? up,
+    FocusNode? Function()? down,
+    FocusNode? Function()? left,
+    FocusNode? Function()? right,
+  }) {
+    return (node, event) {
+      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+        return KeyEventResult.ignored;
+      }
+      final target = switch (event.logicalKey) {
+        LogicalKeyboardKey.arrowUp => up?.call(),
+        LogicalKeyboardKey.arrowDown => down?.call(),
+        LogicalKeyboardKey.arrowLeft => left?.call(),
+        LogicalKeyboardKey.arrowRight => right?.call(),
+        _ => null,
+      };
+      if (target == null) {
+        // Vertical ends escape geometrically: Up from the toggle reaches
+        // the back button, Down past the form reaches the Anime3rb /
+        // Witanime tiles below. Horizontal keys in fields move the caret.
+        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+          node.focusInDirection(TraversalDirection.up);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+          node.focusInDirection(TraversalDirection.down);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      }
+      if (target.canRequestFocus && target.context != null) {
+        target.requestFocus();
+      }
+      return KeyEventResult.handled;
+    };
+  }
+
+  void _keepFocusedVisible() {
+    for (final node in _formNodes) {
+      if (!node.hasPrimaryFocus) continue;
+      final nodeContext = node.context;
+      if (nodeContext == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !node.hasPrimaryFocus || !nodeContext.mounted) {
+          return;
+        }
+        final renderObject = nodeContext.findRenderObject();
+        if (renderObject == null) return;
+        Scrollable.maybeOf(nodeContext)?.position.ensureVisible(
+          renderObject,
+          alignment: 0.35,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+        );
+      });
+      return;
+    }
+  }
+
   _AccountFormMode _mode = _AccountFormMode.signIn;
   bool _submitting = false;
   bool _confirming = false;
@@ -77,7 +230,19 @@ class _AnimeWitcherAccountScreenState
   }
 
   @override
+  void initState() {
+    super.initState();
+    for (final node in _formNodes) {
+      node.addListener(_keepFocusedVisible);
+    }
+  }
+
+  @override
   void dispose() {
+    for (final node in _formNodes) {
+      node.removeListener(_keepFocusedVisible);
+      node.dispose();
+    }
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
@@ -132,9 +297,12 @@ class _AnimeWitcherAccountScreenState
     final headerTop = appPageAdaptiveHeaderContentTopInset(context);
 
     return TvEntryFocus(
-      // Pushed only (canPop excludes the More pane): land on the header,
-      // not in a sign-in field that would open the IME.
+      // Pushed only (canPop excludes the More pane): land on the mode
+      // toggle, not in a sign-in field that would open the IME. When the
+      // form is disabled (sync unavailable) fall back to the first
+      // reachable tile below instead of a dead stop.
       enabled: context.isTv && canPop,
+      preferredFocusNode: profile == null && !busy ? _modeNode : null,
       child: Scaffold(
         extendBodyBehindAppBar: true,
         appBar: AppPageAppBar.adaptive(
@@ -198,6 +366,11 @@ class _AnimeWitcherAccountScreenState
   }) {
     final colors = Theme.of(context).colorScheme;
     final isCreate = _mode == _AccountFormMode.createAccount;
+    // Disabled form (sync unavailable / submitting) must not collect
+    // D-pad stops that do nothing; traversal goes to the tiles below.
+    for (final node in _formNodes) {
+      node.canRequestFocus = !busy;
+    }
     return Column(
       children: [
         if (!AnimeWitcherAccountConfig.firebaseConfigured)
@@ -275,6 +448,9 @@ class _AnimeWitcherAccountScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (context.isTv)
+                      _buildTvModeToggle(busy)
+                    else
                     SegmentedButton<_AccountFormMode>(
                       segments: [
                         ButtonSegment<_AccountFormMode>(
@@ -308,6 +484,7 @@ class _AnimeWitcherAccountScreenState
                     const SizedBox(height: LayoutConstants.spacingLg),
                     if (isCreate) ...[
                       CustomTextField(
+                        focusNode: _nameNode,
                         controller: _nameController,
                         enabled: !busy,
                         onChanged: (_) => _editSignInDraft(),
@@ -325,6 +502,7 @@ class _AnimeWitcherAccountScreenState
                       const SizedBox(height: LayoutConstants.spacingMd),
                     ],
                     CustomTextField(
+                      focusNode: _emailNode,
                       controller: _emailController,
                       enabled: !busy,
                       onChanged: (_) => _editSignInDraft(),
@@ -344,6 +522,7 @@ class _AnimeWitcherAccountScreenState
                     ),
                     const SizedBox(height: LayoutConstants.spacingMd),
                     CustomTextField(
+                      focusNode: _passwordNode,
                       controller: _passwordController,
                       enabled: !busy,
                       onChanged: (_) => _editSignInDraft(),
@@ -373,6 +552,7 @@ class _AnimeWitcherAccountScreenState
                     if (isCreate) ...[
                       const SizedBox(height: LayoutConstants.spacingMd),
                       CustomTextField(
+                        focusNode: _confirmNode,
                         controller: _confirmController,
                         enabled: !busy,
                         onChanged: (_) => _editSignInDraft(),
@@ -408,8 +588,12 @@ class _AnimeWitcherAccountScreenState
                     if (_verificationEmail != null)
                       Align(
                         alignment: AlignmentDirectional.centerStart,
-                        child: TextButton(
-                          onPressed: busy ? null : _resendVerification,
+                        child: TvFocusRing(
+                          focusNode: _resendNode,
+                          borderRadius: BorderRadius.circular(20),
+                          child: TextButton(
+                            focusNode: _resendNode,
+                            onPressed: busy ? null : _resendVerification,
                           child: Text(
                             appText(
                               context,
@@ -417,12 +601,17 @@ class _AnimeWitcherAccountScreenState
                               arabic: 'إعادة إرسال رسالة التحقق',
                             ),
                           ),
+                          ),
                         ),
                       ),
                     if (_verificationMessage case final message?)
                       Semantics(liveRegion: true, child: Text(message)),
-                    FilledButton.icon(
-                      onPressed: busy ? null : _submitEmail,
+                    TvFocusRing(
+                      focusNode: _submitNode,
+                      borderRadius: BorderRadius.circular(20),
+                      child: FilledButton.icon(
+                        focusNode: _submitNode,
+                        onPressed: busy ? null : _submitEmail,
                       icon: inProgress
                           ? const SizedBox.square(
                               dimension: 18,
@@ -440,18 +629,24 @@ class _AnimeWitcherAccountScreenState
                           arabic: isCreate ? 'إنشاء الحساب' : 'تسجيل الدخول',
                         ),
                       ),
+                      ),
                     ),
                     if (!isCreate)
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton(
-                          onPressed: busy ? null : _showPasswordResetDialog,
+                        child: TvFocusRing(
+                          focusNode: _forgotNode,
+                          borderRadius: BorderRadius.circular(20),
+                          child: TextButton(
+                            focusNode: _forgotNode,
+                            onPressed: busy ? null : _showPasswordResetDialog,
                           child: Text(
                             appText(
                               context,
                               english: 'Forgot password?',
                               arabic: 'نسيت كلمة المرور؟',
                             ),
+                          ),
                           ),
                         ),
                       ),
@@ -460,6 +655,106 @@ class _AnimeWitcherAccountScreenState
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+
+  /// TV replacement for the segmented toggle: each half is its own focus
+  /// stop with a visible ring (SegmentedButton halves showed no focus at
+  /// couch distance). Left/Right walks halves, OK selects, Down enters
+  /// the form. Phone keeps the Material SegmentedButton.
+  Widget _buildTvModeToggle(bool busy) {
+    final colors = Theme.of(context).colorScheme;
+    Widget half({
+      required _AccountFormMode mode,
+      required FocusNode node,
+      required IconData icon,
+      required String label,
+      required bool first,
+    }) {
+      final selected = _mode == mode;
+      final radius = BorderRadius.horizontal(
+        left: Radius.circular(first ? 24 : 0),
+        right: Radius.circular(first ? 0 : 24),
+      );
+      return Expanded(
+        child: TvFocusRing(
+          focusNode: node,
+          borderRadius: radius,
+          child: Focus(
+            focusNode: node,
+            canRequestFocus: !busy,
+            onKeyEvent: (n, event) {
+              if (event is KeyDownEvent &&
+                  (event.logicalKey == LogicalKeyboardKey.select ||
+                      event.logicalKey == LogicalKeyboardKey.enter ||
+                      event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                      event.logicalKey == LogicalKeyboardKey.space)) {
+                if (!busy) _switchFormMode(mode);
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Material(
+              color: selected
+                  ? colors.primary.withValues(alpha: 0.22)
+                  : colors.surfaceContainerHighest.withValues(alpha: 0.5),
+              borderRadius: radius,
+              child: InkWell(
+                canRequestFocus: false,
+                borderRadius: radius,
+                onTap: busy ? null : () => _switchFormMode(mode),
+                child: SizedBox(
+                  height: 48,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (selected) ...[
+                        Icon(Icons.check_rounded, size: 18, color: colors.primary),
+                        const SizedBox(width: 6),
+                      ],
+                      Icon(icon, size: 18),
+                      const SizedBox(width: 8),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontWeight:
+                              selected ? FontWeight.bold : FontWeight.normal,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // RTL: first child renders on the right (دخول), matching the photo.
+    return Row(
+      children: [
+        half(
+          mode: _AccountFormMode.signIn,
+          node: _signInModeNode,
+          icon: Icons.login_rounded,
+          label: appText(context, english: 'Sign in', arabic: 'دخول'),
+          first: false,
+        ),
+        const SizedBox(width: 2),
+        half(
+          mode: _AccountFormMode.createAccount,
+          node: _createModeNode,
+          icon: Icons.person_add_alt_1_rounded,
+          label: appText(
+            context,
+            english: 'New account',
+            arabic: 'حساب جديد',
+          ),
+          first: true,
         ),
       ],
     );

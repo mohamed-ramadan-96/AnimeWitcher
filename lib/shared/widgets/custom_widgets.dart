@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/utils/layout_constants.dart';
+import '../../core/utils/responsive_breakpoints.dart';
 import '../../core/utils/localized_text.dart';
 
 /// Material frame for a multi-selection dock. Its caller owns placement,
@@ -296,8 +297,14 @@ class CustomTextField extends StatefulWidget {
   final bool autocorrect;
   final bool enableSuggestions;
 
+  /// Caller-owned focus node (deterministic TV traversal). When supplied,
+  /// its key handler is the caller's; otherwise the field installs its
+  /// sequential Up/Down handler.
+  final FocusNode? focusNode;
+
   const CustomTextField({
     super.key,
+    this.focusNode,
     this.controller,
     this.decoration,
     this.autofocus = false,
@@ -320,11 +327,13 @@ class CustomTextField extends StatefulWidget {
 
 class _CustomTextFieldState extends State<CustomTextField> {
   late final FocusNode _focusNode;
+  late final bool _ownsFocusNode;
 
   @override
   void initState() {
     super.initState();
-    _focusNode = FocusNode(
+    _ownsFocusNode = widget.focusNode == null;
+    _focusNode = widget.focusNode ?? FocusNode(
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
@@ -350,7 +359,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
 
   @override
   void dispose() {
-    _focusNode.dispose();
+    if (_ownsFocusNode) _focusNode.dispose();
     super.dispose();
   }
 
@@ -370,7 +379,10 @@ class _CustomTextFieldState extends State<CustomTextField> {
 
     final focusedBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: colorScheme.primary, width: 2),
+      borderSide: BorderSide(
+        color: colorScheme.primary,
+        width: context.isTv ? 3 : 2,
+      ),
     );
 
     // Merge the provided decoration with our consistent styling

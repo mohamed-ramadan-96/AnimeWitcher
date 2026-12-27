@@ -8,6 +8,8 @@ import '../../../core/utils/localized_text.dart';
 import '../../../core/utils/layout_constants.dart';
 import 'account_ui_helpers.dart';
 import 'widgets/settings_widgets.dart';
+import '../../../core/utils/responsive_breakpoints.dart';
+import '../../../shared/widgets/tv_entry_focus.dart';
 
 final _privacyOwner = animeWitcherAccountControllerProvider.select((state) {
   final profile = state.asData?.value.profile;
@@ -240,7 +242,9 @@ class _AnimeWitcherPrivacySettingsScreenState
 
   Widget _screen(BuildContext context) {
     final insets = MediaQuery.paddingOf(context);
-    return Scaffold(
+    return TvEntryFocus(
+      enabled: context.isTv,
+      child: Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppPageAppBar.adaptive(
         context,
@@ -386,6 +390,7 @@ class _AnimeWitcherPrivacySettingsScreenState
                 ),
               ),
             ),
+      ),
     );
   }
 }
