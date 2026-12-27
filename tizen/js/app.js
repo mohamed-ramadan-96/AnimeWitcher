@@ -1,14 +1,14 @@
 'use strict';
-/* AnimeWitcher Tizen TV client (v0.1 skeleton).
-   Data: AnimeWitcher native catalog on Firestore REST (public reads, no auth),
-   same endpoints as lib/core/extensions/providers/animewitcher_native_provider.dart.
-   Playback: Samsung AVPlay. No frameworks, no bundled media, posters remote+lazy. */
+/* AnimeWitcher Tizen TV client.
+   Data: Firestore REST catalog + Algolia (recent/search) with live constants,
+   same endpoints as the Flutter app. Playback: Samsung AVPlay.
+   UI rule: DOM built once per screen; focus moves toggle classes and
+   transform tracks only (no re-render, no scrollIntoView) -> no flicker. */
 
 var PROJECT = 'animewitcher-1c66d';
 var FS = 'https://firestore.googleapis.com/v1/projects/' + PROJECT +
          '/databases/(default)/documents';
 
-/* ---------- tiny helpers ---------- */
 function $(id) { return document.getElementById(id); }
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -22,8 +22,6 @@ function fetchJson(url, opts) {
     return r.json();
   });
 }
-
-/* Firestore REST value decoding (subset of _firestoreValue in Dart). */
 function fsValue(v) {
   if (!v || typeof v !== 'object') return null;
   if ('stringValue' in v) return v.stringValue;
@@ -59,81 +57,132 @@ function runQuery(structuredQuery, parent) {
                .map(function (r) { return docHit(r.document); });
   });
 }
-function getDoc(path) {
-  return fetchJson(FS + '/' + path).then(docHit);
-}
+function getDoc(path) { return fetchJson(FS + '/' + path).then(docHit); }
 
-/* ---------- catalog mapping ---------- */
 function posterOf(hit) {
   if (!hit) return '';
   var p = hit.poster || {};
   return hit.poster_uri || p.medium || p.large || hit.cover_uri || '';
 }
-function titleOf(hit) {
-  return hit.name || hit.english_title || hit._id || '';
+function backdropOf(hit) {
+  if (!hit) return '';
+  var p = hit.poster || {};
+  return hit.cover_uri || p.large || hit.poster_uri || p.medium || '';
 }
+function titleOf(hit) { return hit.name || hit.english_title || hit._id || ''; }
 function subOf(hit) {
   var d = hit.details || {};
   var parts = [];
+  if (d.mal_mean || d.mal_score) parts.push('★ ' + (d.mal_mean || d.mal_score));
   if (d.year || hit.year) parts.push(d.year || hit.year);
   if (hit.type || d.type) parts.push(hit.type || d.type);
   if (d.state || d.status) parts.push(d.state || d.status);
-  if (d.mal_mean || d.mal_score) parts.push('★ ' + (d.mal_mean || d.mal_score));
-  return parts.join(' • ');
+  return parts.join('  •  ');
 }
 
-/* ---------- app state / views ---------- */
-var view = 'home';
-var homeRows = [];        // [{title, items:[hit]}]
-var focus = { row: 0, col: 0 };
-var currentAnime = null;
-var episodes = [];
-var epFocus = 0;
-var servers = [];
-var serverFocus = 0;
-var EP_COLS = 8;
+/* Algolia credentials come live from Settings/constants (never hardcoded),
+   cached after first read; same flow as Flutter _refreshRemoteConstants. */
+var algoliaCreds = null;
+function getAlgoliaCreds() {
+  if (algoliaCreds) return Promise.resolve(algoliaCreds);
+  return getDoc('Settings/constants').then(function (doc) {
+    var ss = (doc && doc.search_settings) || {};
+    algoliaCreds = {
+      appId: ss.app_id_v3 || ss.app_id || '',
+      apiKey: ss.api_key || ss.search_api_key || '',
+      active: ss.is_search_active !== false
+    };
+    return algoliaCreds;
+  });
+}
+function algoliaQuery(index, params) {
+  return getAlgoliaCreds().then(function (c) {
+    if (!c.appId || !c.apiKey || !c.active) return [];
+    return fetchJson('https://' + c.appId + '-dsn.algolia.net/1/indexes/' +
+                     index + '/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json',
+                 'X-Algolia-Application-Id': c.appId,
+                 'X-Algolia-API-Key': c.apiKey },
+      body: JSON.stringify({ params: params })
+    }).then(function (res) { return res.hits || []; });
+  });
+}
 
+/* ---------- views ---------- */
+var view = 'home';
 function show(name) {
   view = name;
-  ['home', 'details', 'servers', 'player'].forEach(function (v) {
+  ['home', 'search', 'details', 'servers', 'player'].forEach(function (v) {
     $('view-' + v).classList.toggle('hidden', v !== name);
   });
   $('topbar').style.display = name === 'player' ? 'none' : '';
 }
 
-/* Lazy posters: only load when near viewport; browser cache capped by TV. */
+/* Posters: eager for first screenful, lazy after; fade in once loaded,
+   then stay in DOM forever (never re-created on focus moves). */
 var posterObserver = ('IntersectionObserver' in window)
   ? new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
         if (e.isIntersecting) {
-          e.target.src = e.target.getAttribute('data-src');
+          loadImg(e.target, e.target.getAttribute('data-src'));
           posterObserver.unobserve(e.target);
         }
       });
-    }, { rootMargin: '400px' })
+    }, { rootMargin: '900px' })
   : null;
-function lazyImg(url) {
+function loadImg(img, url) {
+  if (!url) return;
+  img.onload = function () { img.classList.add('loaded'); };
+  img.src = url;
+}
+function posterImg(url, eager) {
   var img = document.createElement('img');
   img.alt = '';
-  if (posterObserver && url) { img.setAttribute('data-src', url); posterObserver.observe(img); }
-  else img.src = url;
+  if (url && (eager || !posterObserver)) loadImg(img, url);
+  else if (url) { img.setAttribute('data-src', url); posterObserver.observe(img); }
   return img;
+}
+function makeCard(item, eager) {
+  var card = document.createElement('div');
+  card.className = 'card';
+  var box = document.createElement('div');
+  box.className = 'poster';
+  box.appendChild(posterImg(posterOf(item), eager));
+  var ring = document.createElement('div');
+  ring.className = 'ring';
+  box.appendChild(ring);
+  card.appendChild(box);
+  var t = document.createElement('div');
+  t.className = 't';
+  t.textContent = titleOf(item);
+  card.appendChild(t);
+  if (item._epName) {
+    var s = document.createElement('div');
+    s.className = 's';
+    s.textContent = item._epName;
+    card.appendChild(s);
+  }
+  return card;
 }
 
 /* ---------- home ---------- */
+var CARD_STEP = 216;   /* 196 card + 20 gap */
+var ROW_H = 452;
+var homeRows = [];     /* [{title, items, trackEl, cardEls, col}] */
+var focus = { row: 0, zone: 'rows' };  /* zone: rows | searchBtn */
+var heroTimer = null, heroFront = 'a', heroUrl = '';
+
 function catalogQuery(offset, limit) {
   return runQuery({
     from: [{ collectionId: 'anime_list' }],
     select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details']
       .map(function (f) { return { fieldPath: f }; }) },
     orderBy: [{ field: { fieldPath: 'details.mal_rank' }, direction: 'ASCENDING' }],
-    offset: offset,
-    limit: limit
+    offset: offset, limit: limit
   });
 }
 function moviesQuery(limit) {
-  /* Same as Flutter global ranking movies: type=فيلم, mal_rank order.
-     Verified live against Firestore REST (composite index exists). */
   return runQuery({
     from: [{ collectionId: 'anime_list' }],
     select: { fields: ['name', 'english_title', 'poster_uri', 'cover_uri', 'poster', 'type', 'details']
@@ -144,28 +193,16 @@ function moviesQuery(limit) {
     limit: limit
   });
 }
-/* Latest episodes mirror Flutter getLatestHomeEpisodes: official 'recent'
-   Algolia index (newest first), app id/key from Settings/constants
-   search_settings, exactly as _refreshRemoteConstants reads them. */
 function latestEpisodesQuery(limit) {
-  return getDoc('Settings/constants').then(function (doc) {
-    var ss = (doc && doc.search_settings) || {};
-    var appId = ss.app_id_v3 || ss.app_id || '';
-    var apiKey = ss.api_key || ss.search_api_key || '';
-    if (!appId || !apiKey || ss.is_search_active === false) return [];
-    return fetchJson('https://' + appId + '-dsn.algolia.net/1/indexes/recent/query', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json',
-                 'X-Algolia-Application-Id': appId,
-                 'X-Algolia-API-Key': apiKey },
-      body: JSON.stringify({ params: 'query=&hitsPerPage=' + limit +
-                             '&page=0&attributesToHighlight=[]' })
-    }).then(function (res) {
-      return (res.hits || []).map(function (h) {
+  return algoliaQuery('recent', 'query=&hitsPerPage=' + limit +
+                      '&page=0&attributesToHighlight=[]')
+    .then(function (hits) {
+      return hits.map(function (h) {
         return {
           _id: h.anime_id || h.name || '',
           name: h.name || h.title || '',
           poster_uri: h.poster_uri || h.poster_url_aniList || '',
+          cover_uri: h.cover_uri || '',
           poster: h.poster || {},
           type: h.type || '',
           _epId: h.episode_id || '',
@@ -174,7 +211,6 @@ function latestEpisodesQuery(limit) {
         };
       }).filter(function (i) { return i._id; });
     });
-  });
 }
 function orEmpty(p) { return p.catch(function () { return []; }); }
 function loadHome() {
@@ -188,93 +224,280 @@ function loadHome() {
         { title: 'الأعلى تقييمًا', items: res[1] },
         { title: 'أفلام', items: res[2] },
         { title: 'المزيد من الأعلى تقييمًا', items: res[3] }
-      ].filter(function (r) { return r.items.length; });
+      ].filter(function (r) { return r.items.length; })
+       .map(function (r) { r.col = 0; return r; });
       $('home-loading').classList.add('hidden');
-      renderHome();
+      buildHome();
     })
     .catch(function (e) {
       $('home-loading').textContent = 'تعذر تحميل الكتالوج: ' + e.message;
     });
 }
-function renderHome() {
+/* Build row DOM once. Focus movement never touches innerHTML again. */
+function buildHome() {
   var wrap = $('rows');
   wrap.innerHTML = '';
   homeRows.forEach(function (row, ri) {
     var rowEl = document.createElement('div');
     rowEl.className = 'row';
-    rowEl.innerHTML = '<div class="row-title">' + esc(row.title) + '</div>';
+    var title = document.createElement('div');
+    title.className = 'row-title';
+    title.textContent = row.title;
+    rowEl.appendChild(title);
     var track = document.createElement('div');
     track.className = 'row-track';
-    row.items.forEach(function (item, ci) {
-      var card = document.createElement('div');
-      card.className = 'card' + (ri === focus.row && ci === focus.col ? ' focused' : '');
-      card.appendChild(lazyImg(posterOf(item)));
-      var t = document.createElement('div');
-      t.className = 't';
-      t.textContent = titleOf(item);
-      card.appendChild(t);
-      if (item._epName) {
-        var sub = document.createElement('div');
-        sub.className = 's';
-        sub.textContent = item._epName;
-        card.appendChild(sub);
-      }
+    row.cardEls = row.items.map(function (item, ci) {
+      var card = makeCard(item, ri < 2 && ci < 9);
       track.appendChild(card);
+      return card;
     });
+    row.trackEl = track;
+    row.rowEl = rowEl;
     rowEl.appendChild(track);
     wrap.appendChild(rowEl);
   });
-  scrollFocusedIntoView();
+  focus = { row: 0, zone: 'rows' };
+  applyHomeFocus(true);
 }
-function scrollFocusedIntoView() {
-  var el = document.querySelector('.focused');
-  if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+function focusedItem() {
+  var row = homeRows[focus.row];
+  return row ? row.items[row.col] : null;
+}
+/* Move focus visuals only: two class toggles + track/rows transforms. */
+function applyHomeFocus(instant) {
+  homeRows.forEach(function (row, ri) {
+    row.rowEl.classList.toggle('active', ri === focus.row && focus.zone === 'rows');
+    row.cardEls.forEach(function (el, ci) {
+      el.classList.toggle('focused',
+        focus.zone === 'rows' && ri === focus.row && ci === row.col);
+    });
+    /* RTL track overflows to the left; shift right to reveal focused card,
+       keeping it 2 cards from the right edge once past the start. */
+    var shift = Math.max(0, row.col - 2) * CARD_STEP;
+    row.trackEl.style.transform = 'translate3d(' + shift + 'px,0,0)';
+  });
+  $('rows').style.transform =
+    'translate3d(0,' + (-focus.row * ROW_H) + 'px,0)';
+  $('search-btn').classList.toggle('focused', focus.zone === 'searchBtn');
+  scheduleHero(instant);
+}
+function scheduleHero(instant) {
+  clearTimeout(heroTimer);
+  heroTimer = setTimeout(updateHero, instant ? 0 : 260);
+}
+function updateHero() {
+  var item = focusedItem();
+  if (!item) return;
+  $('hero-title').textContent = titleOf(item);
+  $('hero-meta').textContent = subOf(item);
+  $('hero-ep').textContent = item._epName ? 'أحدث حلقة: ' + item._epName : '';
+  var url = backdropOf(item);
+  if (!url || url === heroUrl) return;
+  heroUrl = url;
+  /* Preload + decode off-screen, then crossfade opacity between layers. */
+  var pre = new Image();
+  pre.onload = function () {
+    if (heroUrl !== url) return;  /* focus moved on */
+    var back = heroFront === 'a' ? 'b' : 'a';
+    var backEl = $('hero-img-' + back), frontEl = $('hero-img-' + heroFront);
+    backEl.src = url;
+    backEl.classList.add('on');
+    frontEl.classList.remove('on');
+    heroFront = back;
+  };
+  pre.src = url;
 }
 function moveHome(dx, dy) {
   if (!homeRows.length) return;
+  if (focus.zone === 'searchBtn') {
+    if (dy > 0) { focus.zone = 'rows'; applyHomeFocus(); }
+    return;
+  }
+  if (dy < 0 && focus.row === 0) { focus.zone = 'searchBtn'; applyHomeFocus(); return; }
   focus.row = Math.max(0, Math.min(homeRows.length - 1, focus.row + dy));
-  var len = homeRows[focus.row].items.length;
-  focus.col = Math.max(0, Math.min(len - 1, focus.col + dx));
-  renderHome();
+  var row = homeRows[focus.row];
+  row.col = Math.max(0, Math.min(row.items.length - 1, row.col + dx));
+  applyHomeFocus();
+}
+
+/* ---------- search ---------- */
+var KB_AR = ['ابتثجحخدذر', 'زسشصضطظعغف', 'قكلمنهويةؤئ', 'ءآأإلألإلآة'];
+var KB_EN = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+var search = { query: '', lang: 'ar', zone: 'kb', kbRow: 0, kbCol: 0,
+               items: [], focus: 0, timer: null, seq: 0 };
+var SEARCH_COLS = 5;
+
+function kbRows() {
+  var letters = (search.lang === 'ar' ? KB_AR : KB_EN).map(function (r) {
+    return r.split('');
+  });
+  letters.push(['مسافة', 'حذف', 'مسح', search.lang === 'ar' ? 'EN' : 'عربي', 'بحث']);
+  return letters;
+}
+function openSearch() {
+  show('search');
+  search.zone = 'kb'; search.kbRow = 0; search.kbCol = 0;
+  buildKeyboard();
+  applySearchFocus();
+}
+function buildKeyboard() {
+  var wrap = $('keyboard');
+  wrap.innerHTML = '';
+  search.keyEls = kbRows().map(function (row) {
+    var rowEl = document.createElement('div');
+    rowEl.className = 'kb-row';
+    var els = row.map(function (k) {
+      var el = document.createElement('div');
+      el.className = 'key' + (k.length > 1 ? ' wide' : '');
+      el.textContent = k;
+      rowEl.appendChild(el);
+      return el;
+    });
+    wrap.appendChild(rowEl);
+    return els;
+  });
+}
+function applySearchFocus() {
+  var rows = kbRows();
+  search.kbRow = Math.max(0, Math.min(rows.length - 1, search.kbRow));
+  search.kbCol = Math.max(0, Math.min(rows[search.kbRow].length - 1, search.kbCol));
+  search.keyEls.forEach(function (rowEls, ri) {
+    rowEls.forEach(function (el, ci) {
+      el.classList.toggle('focused',
+        search.zone === 'kb' && ri === search.kbRow && ci === search.kbCol);
+    });
+  });
+  if (search.cardEls) {
+    search.cardEls.forEach(function (el, i) {
+      el.classList.toggle('focused', search.zone === 'results' && i === search.focus);
+    });
+    var gridRow = Math.floor(search.focus / SEARCH_COLS);
+    $('search-grid').style.transform =
+      'translate3d(0,' + (-Math.max(0, gridRow - 1) * 392) + 'px,0)';
+  }
+  $('search-query').textContent = search.query;
+  $('search-placeholder').style.display = search.query ? 'none' : '';
+}
+function pressKey(k) {
+  if (k === 'مسافة') search.query += ' ';
+  else if (k === 'حذف') search.query = search.query.slice(0, -1);
+  else if (k === 'مسح') search.query = '';
+  else if (k === 'EN' || k === 'عربي') {
+    search.lang = search.lang === 'ar' ? 'en' : 'ar';
+    buildKeyboard();
+  } else if (k === 'بحث') { runSearch(true); return; }
+  else search.query += k;
+  applySearchFocus();
+  clearTimeout(search.timer);
+  search.timer = setTimeout(function () { runSearch(false); }, 450);
+}
+function runSearch(jumpToResults) {
+  var q = search.query.trim();
+  var seq = ++search.seq;
+  if (!q) {
+    search.items = []; search.cardEls = [];
+    $('search-grid').innerHTML = '';
+    $('search-msg').textContent = 'اكتب اسم الأنمي';
+    applySearchFocus();
+    return;
+  }
+  $('search-msg').textContent = 'جارٍ البحث…';
+  algoliaQuery('series',
+    'query=' + encodeURIComponent(q) + '&hitsPerPage=40&page=0' +
+    '&attributesToHighlight=[]' +
+    '&attributesToRetrieve=' + encodeURIComponent(
+      '["name","english_title","poster_uri","cover_uri","poster","type","details","story"]'))
+    .then(function (hits) {
+      if (seq !== search.seq) return;  /* stale response */
+      search.items = hits.map(function (h) {
+        h._id = h.objectID || h._id || '';
+        return h;
+      }).filter(function (i) { return i._id; });
+      search.focus = 0;
+      var grid = $('search-grid');
+      grid.innerHTML = '';
+      search.cardEls = search.items.map(function (item, i) {
+        var card = makeCard(item, i < 10);
+        grid.appendChild(card);
+        return card;
+      });
+      $('search-msg').textContent = search.items.length
+        ? search.items.length + ' نتيجة — الأسهم للتنقل، OK للفتح'
+        : 'لا توجد نتائج';
+      if (jumpToResults && search.items.length) search.zone = 'results';
+      applySearchFocus();
+    })
+    .catch(function (e) {
+      if (seq === search.seq) $('search-msg').textContent = 'تعذر البحث: ' + e.message;
+    });
+}
+function moveSearch(dx, dy) {
+  if (search.zone === 'kb') {
+    var rows = kbRows();
+    if (dx > 0 && search.kbCol >= rows[search.kbRow].length - 1 && search.items.length) {
+      search.zone = 'results';  /* visual left edge -> results grid */
+    } else {
+      /* RTL keyboard: visual left = next key */
+      search.kbCol += dx;
+      search.kbRow += dy;
+    }
+  } else {
+    if (dx < 0 && search.focus % SEARCH_COLS === 0) {
+      search.zone = 'kb';       /* visual right edge -> back to keyboard */
+    } else {
+      var next = search.focus + dx + dy * SEARCH_COLS;
+      search.focus = Math.max(0, Math.min(search.items.length - 1, next));
+    }
+  }
+  applySearchFocus();
 }
 
 /* ---------- details + episodes ---------- */
+var currentAnime = null, episodes = [], epFocus = 0, epEls = [];
 var pendingEpisodeId = '';
+var EP_COLS = 6, EP_ROW_H = 136;
+
 function openDetails(item) {
   pendingEpisodeId = item._epId || '';
   currentAnime = item;
   show('details');
   $('details-poster').src = posterOf(item);
+  $('details-backdrop').src = backdropOf(item);
   $('details-title').textContent = titleOf(item);
   $('details-sub').textContent = subOf(item);
-  $('details-story').textContent = '';
+  $('details-story').textContent =
+    String(item.story || '').replace(/<[^>]+>/g, '');
   $('episodes').innerHTML = '';
+  epEls = [];
   $('details-loading').classList.remove('hidden');
+  $('details-loading').textContent = 'جارٍ تحميل الحلقات…';
   getDoc('anime_list/' + encodeURIComponent(item._id))
     .then(function (doc) {
-      if (!doc) return;
+      if (!doc || view !== 'details') return;
       currentAnime = doc;
       $('details-title').textContent = titleOf(doc);
       $('details-sub').textContent = subOf(doc);
       $('details-story').textContent =
         String(doc.story || doc.description || '').replace(/<[^>]+>/g, '');
       if (posterOf(doc)) $('details-poster').src = posterOf(doc);
+      if (backdropOf(doc)) $('details-backdrop').src = backdropOf(doc);
     })
     .catch(function () { /* header from card data is enough */ });
   loadEpisodes(item._id);
 }
 function episodeRecord(doc, i) {
   var num = doc.episode_number || doc.episodeNumber || doc.episode || doc.number;
+  var name = doc.name || doc.episode_name || doc.title || '';
   return {
     id: doc.doc_id || doc._id,
     number: num != null ? num : i + 1,
-    name: doc.name || doc.episode_name || doc.title || ('الحلقة ' + (num != null ? num : i + 1)),
+    name: name,
+    label: 'الحلقة ' + (num != null ? num : i + 1),
     sort: doc.sortOrder || doc.sort_order || doc.sort || 0
   };
 }
 function loadEpisodes(animeId) {
-  var url = FS + '/anime_list/' + encodeURIComponent(animeId) + '/episodes?pageSize=1000';
-  fetchJson(url)
+  fetchJson(FS + '/anime_list/' + encodeURIComponent(animeId) + '/episodes?pageSize=1000')
     .then(function (res) {
       episodes = (res.documents || []).map(docHit).map(episodeRecord);
       if (!episodes.length) return loadEpisodeSummary(animeId);
@@ -289,8 +512,7 @@ function loadEpisodes(animeId) {
 function loadEpisodeSummary(animeId) {
   return getDoc('anime_list/' + encodeURIComponent(animeId) + '/episodes_summery/summery')
     .then(function (doc) {
-      var raw = (doc && doc.episodes) || [];
-      episodes = raw.map(function (ep, i) {
+      episodes = ((doc && doc.episodes) || []).map(function (ep, i) {
         ep._id = ep.doc_id || ep.id || String(i + 1);
         return episodeRecord(ep, i);
       });
@@ -303,39 +525,58 @@ function finishEpisodes() {
   });
   epFocus = 0;
   $('details-loading').classList.add('hidden');
-  renderEpisodes();
-  /* From latest row: jump straight to that episode's servers. */
+  buildEpisodes();
   if (pendingEpisodeId) {
     var want = String(pendingEpisodeId);
     pendingEpisodeId = '';
     for (var i = 0; i < episodes.length; i++) {
       if (String(episodes[i].id) === want) {
         epFocus = i;
+        applyEpisodeFocus();
         openServers(episodes[i]);
         break;
       }
     }
   }
 }
-function renderEpisodes() {
+function buildEpisodes() {
   var wrap = $('episodes');
   wrap.innerHTML = '';
-  episodes.slice(0, 400).forEach(function (ep, i) {
+  epEls = episodes.slice(0, 600).map(function (ep) {
     var el = document.createElement('div');
-    el.className = 'ep' + (i === epFocus ? ' focused' : '');
-    el.textContent = ep.name;
+    el.className = 'ep';
+    var n = document.createElement('div');
+    n.className = 'n';
+    n.textContent = ep.label;
+    el.appendChild(n);
+    var nm = document.createElement('div');
+    nm.className = 'nm';
+    nm.textContent = (ep.name && ep.name !== ep.label) ? ep.name : '';
+    el.appendChild(nm);
     wrap.appendChild(el);
+    return el;
   });
   if (!episodes.length) wrap.innerHTML = '<div class="msg">لا توجد حلقات</div>';
-  scrollFocusedIntoView();
+  $('episodes-title').textContent =
+    'الحلقات' + (episodes.length ? ' (' + episodes.length + ')' : '');
+  applyEpisodeFocus();
+}
+function applyEpisodeFocus() {
+  epEls.forEach(function (el, i) {
+    el.classList.toggle('focused', i === epFocus);
+  });
+  var row = Math.floor(epFocus / EP_COLS);
+  $('episodes').style.transform =
+    'translate3d(0,' + (-Math.max(0, row - 1) * EP_ROW_H) + 'px,0)';
 }
 function moveEpisodes(dx, dy) {
   if (!episodes.length) return;
   epFocus = Math.max(0, Math.min(episodes.length - 1, epFocus + dx + dy * EP_COLS));
-  renderEpisodes();
+  applyEpisodeFocus();
 }
 
 /* ---------- servers ---------- */
+var servers = [], serverFocus = 0, serverEls = [];
 function serverRecord(s) {
   return {
     name: s.name || '', link: s.link || '', quality: s.quality || '',
@@ -345,9 +586,12 @@ function serverRecord(s) {
 }
 function openServers(ep) {
   show('servers');
-  $('servers-title').textContent = titleOf(currentAnime) + ' — ' + ep.name;
+  $('servers-title').textContent = titleOf(currentAnime) + ' — ' + ep.label +
+    (ep.name && ep.name !== ep.label ? ' • ' + ep.name : '');
   $('servers').innerHTML = '';
+  serverEls = [];
   $('servers-loading').classList.remove('hidden');
+  $('servers-loading').textContent = 'جارٍ تحميل السيرفرات…';
   var base = 'anime_list/' + encodeURIComponent(currentAnime._id) +
              '/episodes/' + encodeURIComponent(ep.id);
   getDoc(base + '/servers2/all_servers')
@@ -367,26 +611,34 @@ function openServers(ep) {
       servers = list.filter(function (s) { return s.visible && s.name && s.link; });
       serverFocus = 0;
       $('servers-loading').classList.add('hidden');
-      renderServers();
+      buildServers();
     })
     .catch(function (e) {
       $('servers-loading').textContent = 'تعذر تحميل السيرفرات: ' + e.message;
     });
 }
-function renderServers() {
+function buildServers() {
   var wrap = $('servers');
   wrap.innerHTML = '';
-  servers.forEach(function (s, i) {
+  serverEls = servers.map(function (s) {
     var el = document.createElement('div');
-    el.className = 'server' + (i === serverFocus ? ' focused' : '');
+    el.className = 'server';
     el.innerHTML = esc(s.name) + ' <span class="q">' + esc(s.quality) + '</span>';
     wrap.appendChild(el);
+    return el;
   });
   if (!servers.length) wrap.innerHTML = '<div class="msg">لا توجد سيرفرات</div>';
-  scrollFocusedIntoView();
+  applyServerFocus();
+}
+function applyServerFocus() {
+  serverEls.forEach(function (el, i) {
+    el.classList.toggle('focused', i === serverFocus);
+  });
+  $('servers').style.transform =
+    'translate3d(0,' + (-Math.max(0, serverFocus - 5) * 104) + 'px,0)';
 }
 
-/* ---------- stream resolution (simplest paths first) ---------- */
+/* ---------- stream resolution ---------- */
 function isDirectMedia(url) {
   return /\.(m3u8|mp4|mkv|webm|m4v|mov|ts)(\?|#|$)/i.test(url) ||
          url.indexOf('/api/file/') !== -1;
@@ -394,10 +646,8 @@ function isDirectMedia(url) {
 function resolveStream(server) {
   var link = server.link;
   if (server.direct || isDirectMedia(link)) return Promise.resolve(link);
-
   var pd = link.match(/pixeldrain\.(?:com|net)\/(?:u|api\/file)\/([A-Za-z0-9_-]+)/i);
   if (pd) return Promise.resolve('https://pixeldrain.com/api/file/' + pd[1]);
-
   if (/mediafire\.com\/(file|file_premium|download)\//i.test(link)) {
     return fetch(link).then(function (r) { return r.text(); }).then(function (html) {
       var m = html.match(/href="(https?:\/\/download[^"]+)"/i) ||
@@ -406,7 +656,6 @@ function resolveStream(server) {
       return m[1].replace(/&amp;/g, '&');
     });
   }
-
   if (/streamtape|strtape/i.test(link)) {
     return fetch(link).then(function (r) { return r.text(); }).then(function (html) {
       var m = html.match(/get_video\?[^"' ]+/i);
@@ -414,10 +663,7 @@ function resolveStream(server) {
       return 'https://streamtape.com/' + m[0].replace(/&amp;/g, '&');
     });
   }
-
   if (/gofile\.io/i.test(link)) {
-    /* STUB: GoFile needs account-token + content API dance
-       (see witanime_playback.dart GoFile resolver). Not in v1. */
     return Promise.reject(new Error('سيرفر GoFile غير مدعوم بعد في نسخة التلفاز'));
   }
   return Promise.reject(new Error('سيرفر غير مدعوم بعد: ' + server.name));
@@ -442,9 +688,9 @@ function playerMsg(t) {
   el.textContent = t || '';
   el.classList.toggle('hidden', !t);
 }
-function playServer(server, epName) {
+function playServer(server, epLabel) {
   show('player');
-  $('player-title').textContent = titleOf(currentAnime) + ' — ' + epName;
+  $('player-title').textContent = titleOf(currentAnime) + ' — ' + epLabel;
   playerMsg('جارٍ تجهيز التشغيل…');
   playerUiShow();
   resolveStream(server).then(function (url) {
@@ -523,19 +769,33 @@ document.addEventListener('keydown', function (e) {
   }
   if (k === KEY.BACK) {
     if (view === 'servers') show('details');
-    else if (view === 'details') { show('home'); renderHome(); }
+    else if (view === 'details') show(searchReturn ? 'search' : 'home');
+    else if (view === 'search') { show('home'); }
     else if (window.tizen && tizen.application) tizen.application.getCurrentApplication().exit();
     e.preventDefault();
     return;
   }
-  /* RTL: visual right = previous item, visual left = next item. */
+  /* RTL: visual left = next item (+1), visual right = previous (-1). */
   if (view === 'home') {
     if (k === KEY.LEFT) moveHome(1, 0);
     else if (k === KEY.RIGHT) moveHome(-1, 0);
     else if (k === KEY.DOWN) moveHome(0, 1);
     else if (k === KEY.UP) moveHome(0, -1);
-    else if (k === KEY.ENTER && homeRows.length) {
-      openDetails(homeRows[focus.row].items[focus.col]);
+    else if (k === KEY.ENTER) {
+      if (focus.zone === 'searchBtn') { searchReturn = false; openSearch(); }
+      else if (homeRows.length) { searchReturn = false; openDetails(focusedItem()); }
+    }
+  } else if (view === 'search') {
+    if (k === KEY.LEFT) moveSearch(1, 0);
+    else if (k === KEY.RIGHT) moveSearch(-1, 0);
+    else if (k === KEY.DOWN) moveSearch(0, 1);
+    else if (k === KEY.UP) moveSearch(0, -1);
+    else if (k === KEY.ENTER) {
+      if (search.zone === 'kb') pressKey(kbRows()[search.kbRow][search.kbCol]);
+      else if (search.items.length) {
+        searchReturn = true;
+        openDetails(search.items[search.focus]);
+      }
     }
   } else if (view === 'details') {
     if (k === KEY.LEFT) moveEpisodes(1, 0);
@@ -544,14 +804,15 @@ document.addEventListener('keydown', function (e) {
     else if (k === KEY.UP) moveEpisodes(0, -1);
     else if (k === KEY.ENTER && episodes.length) openServers(episodes[epFocus]);
   } else if (view === 'servers') {
-    if (k === KEY.DOWN) { serverFocus = Math.min(servers.length - 1, serverFocus + 1); renderServers(); }
-    else if (k === KEY.UP) { serverFocus = Math.max(0, serverFocus - 1); renderServers(); }
+    if (k === KEY.DOWN) { serverFocus = Math.min(servers.length - 1, serverFocus + 1); applyServerFocus(); }
+    else if (k === KEY.UP) { serverFocus = Math.max(0, serverFocus - 1); applyServerFocus(); }
     else if (k === KEY.ENTER && servers.length) {
-      playServer(servers[serverFocus], episodes[epFocus] ? episodes[epFocus].name : '');
+      playServer(servers[serverFocus], episodes[epFocus] ? episodes[epFocus].label : '');
     }
   }
   if ([KEY.LEFT, KEY.RIGHT, KEY.UP, KEY.DOWN, KEY.ENTER].indexOf(k) !== -1) e.preventDefault();
 });
+var searchReturn = false;
 
 registerKeys();
 loadHome();

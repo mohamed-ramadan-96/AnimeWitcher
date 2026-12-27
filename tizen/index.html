@@ -9,30 +9,59 @@
 </head>
 <body>
 <div id="app">
-  <header id="topbar"><span id="logo">AnimeWitcher</span><span id="status"></span></header>
+  <header id="topbar">
+    <span id="logo">AnimeWitcher</span>
+    <span id="status"></span>
+    <span id="search-btn">بحث</span>
+  </header>
 
   <section id="view-home" class="view">
-    <div id="rows"></div>
+    <div id="hero">
+      <img id="hero-img-a" class="hero-img" alt="">
+      <img id="hero-img-b" class="hero-img" alt="">
+      <div id="hero-shade"></div>
+      <div id="hero-info">
+        <div id="hero-title"></div>
+        <div id="hero-meta"></div>
+        <div id="hero-ep"></div>
+      </div>
+    </div>
+    <div id="rows-viewport"><div id="rows"></div></div>
     <div id="home-loading" class="msg">جارٍ التحميل…</div>
   </section>
 
-  <section id="view-details" class="view hidden">
-    <div id="details-head">
-      <img id="details-poster" alt="">
-      <div id="details-meta">
-        <h1 id="details-title"></h1>
-        <div id="details-sub"></div>
-        <p id="details-story"></p>
+  <section id="view-search" class="view hidden">
+    <div id="search-box"><span id="search-query"></span><span id="search-caret">|</span><span id="search-placeholder">ابحث عن أنمي…</span></div>
+    <div id="search-main">
+      <div id="keyboard"></div>
+      <div id="search-results-wrap">
+        <div id="search-msg" class="msg">اكتب اسم الأنمي</div>
+        <div id="search-grid-viewport"><div id="search-grid"></div></div>
       </div>
     </div>
-    <h2 id="episodes-title">الحلقات</h2>
-    <div id="episodes"></div>
-    <div id="details-loading" class="msg hidden">جارٍ تحميل الحلقات…</div>
+  </section>
+
+  <section id="view-details" class="view hidden">
+    <img id="details-backdrop" alt="">
+    <div id="details-shade"></div>
+    <div id="details-inner">
+      <div id="details-head">
+        <img id="details-poster" alt="">
+        <div id="details-meta">
+          <h1 id="details-title"></h1>
+          <div id="details-sub"></div>
+          <p id="details-story"></p>
+        </div>
+      </div>
+      <h2 id="episodes-title">الحلقات</h2>
+      <div id="episodes-viewport"><div id="episodes"></div></div>
+      <div id="details-loading" class="msg hidden">جارٍ تحميل الحلقات…</div>
+    </div>
   </section>
 
   <section id="view-servers" class="view hidden">
     <h1 id="servers-title">اختر السيرفر</h1>
-    <div id="servers"></div>
+    <div id="servers-viewport"><div id="servers"></div></div>
     <div id="servers-loading" class="msg hidden">جارٍ تحميل السيرفرات…</div>
   </section>
 
