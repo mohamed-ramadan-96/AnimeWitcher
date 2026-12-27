@@ -70,14 +70,26 @@ function backdropOf(hit) {
   return hit.cover_uri || p.large || hit.poster_uri || p.medium || '';
 }
 function titleOf(hit) { return hit.name || hit.english_title || hit._id || ''; }
+/* Clean meta only: rating / year / known type / known status.
+   Raw catalog values like type=«اونا» (ONA) must not show alone under
+   the hero title; type/status appear only beside rating or year. */
+var TYPE_LABELS = { 'فيلم': 'فيلم', 'فلم': 'فيلم', 'مسلسل': 'مسلسل',
+  'اونا': 'ONA', 'أونا': 'ONA', 'ona': 'ONA',
+  'اوفا': 'OVA', 'أوفا': 'OVA', 'ova': 'OVA', 'خاصة': 'خاصة' };
+var STATE_LABELS = { 'مستمر': 'مستمر', 'مكتمل': 'مكتمل' };
 function subOf(hit) {
   var d = hit.details || {};
-  var parts = [];
-  if (d.mal_mean || d.mal_score) parts.push('★ ' + (d.mal_mean || d.mal_score));
-  if (d.year || hit.year) parts.push(d.year || hit.year);
-  if (hit.type || d.type) parts.push(hit.type || d.type);
-  if (d.state || d.status) parts.push(d.state || d.status);
-  return parts.join('  •  ');
+  var head = [];
+  var rating = parseFloat(d.mal_mean || d.mal_score);
+  if (rating > 0) head.push('★ ' + rating.toFixed(1));
+  var year = String(d.year || hit.year || '').match(/(19|20)\d\d/);
+  if (year) head.push(year[0]);
+  if (!head.length) return '';  /* lone type/status reads as stray text */
+  var type = TYPE_LABELS[String(hit.type || d.type || '').trim().toLowerCase()];
+  if (type) head.push(type);
+  var state = STATE_LABELS[String(d.state || d.status || '').trim()];
+  if (state) head.push(state);
+  return head.join('  •  ');
 }
 
 /* Algolia credentials come live from Settings/constants (never hardcoded),
@@ -168,7 +180,7 @@ function makeCard(item, eager) {
 
 /* ---------- home ---------- */
 var CARD_STEP = 216;   /* 196 card + 20 gap */
-var ROW_H = 452;
+var ROW_H = 492;   /* must match .row height in app.css */
 var homeRows = [];     /* [{title, items, trackEl, cardEls, col}] */
 var focus = { row: 0, zone: 'rows' };  /* zone: rows | searchBtn */
 var heroTimer = null, heroFront = 'a', heroUrl = '';
@@ -373,7 +385,7 @@ function applySearchFocus() {
     });
     var gridRow = Math.floor(search.focus / SEARCH_COLS);
     $('search-grid').style.transform =
-      'translate3d(0,' + (-Math.max(0, gridRow - 1) * 392) + 'px,0)';
+      'translate3d(0,' + (-Math.max(0, gridRow - 1) * 374) + 'px,0)';
   }
   $('search-query').textContent = search.query;
   $('search-placeholder').style.display = search.query ? 'none' : '';
