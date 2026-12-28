@@ -634,9 +634,17 @@ class MultimediaCard extends StatelessWidget {
             focusNode: focusNode,
             scaleFactor: 1.05,
             retainChildOnScale: true,
-            focusRingAspectRatio: MultimediaCardLayout.posterAspectRatio(
-              isPortrait: isPortrait,
-            ),
+            // Ring the poster only: caption height is exact (padding
+            // + title line + gap + subtitle line), unlike the poster
+            // aspect, which overran the caption in fixed-height
+            // rails where the poster is shorter than width / aspect.
+            focusRingBottomInset:
+                MultimediaCardLayout.captionPadding.top +
+                MediaQuery.textScalerOf(context).scale(sizes.title) *
+                    MultimediaCardLayout.animeCaptionLineHeight +
+                MultimediaCardLayout.captionGap +
+                MediaQuery.textScalerOf(context).scale(sizes.subtitle) *
+                    MultimediaCardLayout.animeCaptionLineHeight,
             flightSourceRegistry: flightSourceRegistry,
             flightSourceIdentity: flightSourceRegistry == null
                 ? null

@@ -243,6 +243,11 @@ class _CardsWrapperState extends State<CardsWrapper>
     _updateAnimation();
   }
 
+  bool get _partialRing =>
+      _isTv &&
+      (widget.focusRingAspectRatio != null ||
+          widget.focusRingBottomInset > 0);
+
   bool get _showRing =>
       _isFocused &&
       FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
@@ -283,7 +288,8 @@ class _CardsWrapperState extends State<CardsWrapper>
                       width: constraints.maxWidth,
                       height: ringAspect == null
                           ? constraints.maxHeight
-                          : constraints.maxWidth / ringAspect,
+                          : (constraints.maxWidth / ringAspect)
+                              .clamp(0.0, constraints.maxHeight),
                       child: DecoratedBox(
                         decoration: _decoration(context),
                       ),
@@ -377,7 +383,20 @@ class _CardsWrapperState extends State<CardsWrapper>
           child: widget.retainChildOnScale
               ? _CardFace(
                   animation: _scaleAnimation,
-                  decoration: _decoration(context),
+                  // A partial (poster-only) ring is painted by
+                  // _RenderCardFace itself; the foreground decoration
+                  // must not also ring the whole card over the caption.
+                  decoration: _partialRing
+                      ? BoxDecoration(
+                          borderRadius: widget.borderRadius ??
+                              const BorderRadius.all(Radius.circular(12)),
+                        )
+                      : _decoration(context),
+                  ringColor: _partialRing && _showRing
+                      ? Theme.of(context).colorScheme.primary
+                      : null,
+                  ringAspect: widget.focusRingAspectRatio,
+                  ringBottomInset: widget.focusRingBottomInset,
                   child: widget.child,
                 )
               : Builder(builder: _buildCard),
@@ -400,6 +419,9 @@ class _CardFace extends DecoratedBox {
     required this.animation,
     required BoxDecoration decoration,
     required Widget child,
+    this.ringColor,
+    this.ringAspect,
+    this.ringBottomInset = 0,
   }) : super(
          decoration: decoration,
          position: DecorationPosition.foreground,
@@ -407,12 +429,18 @@ class _CardFace extends DecoratedBox {
        );
 
   final Animation<double>? animation;
+  final Color? ringColor;
+  final double? ringAspect;
+  final double ringBottomInset;
 
   @override
   _RenderCardFace createRenderObject(BuildContext context) => _RenderCardFace(
     decoration: decoration,
     configuration: createLocalImageConfiguration(context),
     animation: animation,
+    ringColor: ringColor,
+    ringAspect: ringAspect,
+    ringBottomInset: ringBottomInset,
   );
 
   @override
@@ -422,6 +450,9 @@ class _CardFace extends DecoratedBox {
   ) {
     super.updateRenderObject(context, renderObject);
     renderObject.animation = animation;
+    renderObject.ringColor = ringColor;
+    renderObject.ringAspect = ringAspect;
+    renderObject.ringBottomInset = ringBottomInset;
   }
 }
 
@@ -430,9 +461,33 @@ class _RenderCardFace extends RenderDecoratedBox {
     required super.decoration,
     required super.configuration,
     required this._animation,
+    this._ringColor,
+    this._ringAspect,
+    this._ringBottomInset = 0,
   });
 
   Animation<double>? _animation;
+  Color? _ringColor;
+  double? _ringAspect;
+  double _ringBottomInset;
+
+  set ringColor(Color? value) {
+    if (_ringColor == value) return;
+    _ringColor = value;
+    markNeedsPaint();
+  }
+
+  set ringAspect(double? value) {
+    if (_ringAspect == value) return;
+    _ringAspect = value;
+    markNeedsPaint();
+  }
+
+  set ringBottomInset(double value) {
+    if (_ringBottomInset == value) return;
+    _ringBottomInset = value;
+    markNeedsPaint();
+  }
   double _scale = 1;
 
   set animation(Animation<double>? value) {
@@ -475,12 +530,49 @@ class _RenderCardFace extends RenderDecoratedBox {
       ..translateByDouble(-center.dx, -center.dy, 0, 1);
   }
 
+  void _paintWithRing(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    final color = _ringColor;
+    if (color == null) return;
+    // Poster-only ring: bottom inset (caption height) is exact in
+    // both bounded slots (poster = slot - caption) and shrink-wrap
+    // (card = poster + caption). Aspect alone overran the caption
+    // in fixed-height rails where the poster is shorter than
+    // width / aspect, so it is only a fallback and clamped.
+    var ringHeight = size.height - _ringBottomInset;
+    final aspect = _ringAspect;
+    if (_ringBottomInset <= 0 && aspect != null && aspect > 0) {
+      ringHeight = size.width / aspect;
+    }
+    ringHeight = ringHeight.clamp(0.0, size.height);
+    if (ringHeight <= 0) return;
+    const ringWidth = 1.5;
+    final radius =
+        (decoration as BoxDecoration?)?.borderRadius?.resolve(
+              TextDirection.ltr,
+            ) ??
+            BorderRadius.circular(12);
+    final rect = Rect.fromLTWH(
+      offset.dx + ringWidth / 2,
+      offset.dy + ringWidth / 2,
+      size.width - ringWidth,
+      ringHeight - ringWidth,
+    );
+    context.canvas.drawRRect(
+      radius.toRRect(rect),
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = ringWidth,
+    );
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final matrix = _transform;
     if (matrix == null) {
       layer = null;
-      super.paint(context, offset);
+      _paintWithRing(context, offset);
     } else if (_scale == 0 || !_scale.isFinite) {
       layer = null;
     } else {
@@ -488,7 +580,7 @@ class _RenderCardFace extends RenderDecoratedBox {
         needsCompositing,
         offset,
         matrix,
-        super.paint,
+        _paintWithRing,
         oldLayer: layer as TransformLayer?,
       );
     }

@@ -112,7 +112,10 @@ class CharacterPosterCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(
               MultimediaCardLayout.posterRadius,
             ),
-            focusRingBottomInset: characterPortraitCaptionGap + 20,
+            focusRingBottomInset: characterPortraitCaptionGap +
+                MediaQuery.textScalerOf(context)
+                        .scale(theme.textTheme.bodySmall?.fontSize ?? 12) *
+                    1.15,
             child: content,
           )
         : content;
