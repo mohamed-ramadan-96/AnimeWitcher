@@ -370,16 +370,16 @@ class _NavTabCellState extends State<_NavTabCell> {
           // just as Flutter moves keyboard focus to it.
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(isTv ? 20 : 26),
-            // On TV the ring is the only "cursor" there is: thicker, with
+            // On TV the ring is the only "cursor" there is: thin, with
             // a tinted fill, so it reads from across the room.
             color: isTv && _isFocused
                 ? colorScheme.primary.withValues(alpha: 0.18)
                 : Colors.transparent,
             border: Border.all(
               color: _isFocused ? colorScheme.primary : Colors.transparent,
-              width: isTv ? 3 : 2,
+              width: isTv ? 1.5 : 2,
             ),
-            // No blurred shadow on TV: the 3px ring + tint already read
+            // No blurred shadow on TV: the thin ring + tint already read
             // as the cursor, and a blur shadow re-rasters on every
             // focus move.
             boxShadow: _isFocused && !isTv

@@ -7,8 +7,8 @@
 /// controls and land near the bottom, and the hero pills' only focus cue
 /// was a faint overlay wash that disappears on their filled/glass fills.
 ///
-/// [DetailsTvFocusRing] gives every focusable the same unmistakable cue the
-/// home cards use (3px ring + tint), and [DetailsTvTraversal] walks the
+/// [DetailsTvFocusRing] gives every focusable the same cue the home
+/// cards use (thin 1.5px accent ring), and [DetailsTvTraversal] walks the
 /// page row by row, mirroring the home screen's deterministic sequence:
 /// Down/Up move between visual rows, Left/Right walk the stops inside a
 /// row without escaping it, and a row that is not built yet (the inner
@@ -32,16 +32,11 @@ import '../../../../core/providers/device_info_provider.dart';
 /// wrapping a button does not add a second stop on the same rect, and it
 /// never changes layout.
 ///
-/// The ring is a double outline drawn *outside* the child's bounds: a
-/// white outer line and a black inner line. A single themed ring inside
-/// the bounds proved invisible on the hero actions — `onPrimary` (near
-/// black) on the filled yellow Play pill reads as the pill's own edge
-/// against the dark backdrop, and the accent ring on the dark glass
-/// Add-to-list pill is swallowed by the glass fill. White-on-dark and
-/// black-on-yellow cannot both vanish: on the yellow fill the black line
-/// and the white halo read, on dark glass the white halo reads, and on a
-/// light surface the black line reads. [ringColor] is kept for call-site
-/// compatibility but no longer decides visibility.
+/// The ring is one thin 1.5px accent line drawn just *outside* the
+/// child's bounds, so it reads against the backdrop/glass around the
+/// control (including around the filled yellow Play pill) without the
+/// bulk of the old double outline. [ringColor] overrides the accent
+/// when a call site passes one.
 class DetailsTvFocusRing extends ConsumerStatefulWidget {
   const DetailsTvFocusRing({
     super.key,
@@ -129,36 +124,26 @@ class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
         clipBehavior: Clip.none,
         children: [
           child,
-          if (show) ...[
+          if (show)
             Positioned.fill(
-              left: -6,
-              top: -6,
-              right: -6,
-              bottom: -6,
+              left: -2,
+              top: -2,
+              right: -2,
+              bottom: -2,
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(corner + 6),
-                    border: Border.all(color: Colors.white, width: 3.5),
+                    borderRadius: BorderRadius.circular(corner + 2),
+                    border: Border.all(
+                      color:
+                          widget.ringColor ??
+                          Theme.of(context).colorScheme.primary,
+                      width: 1.5,
+                    ),
                   ),
                 ),
               ),
             ),
-            Positioned.fill(
-              left: -2.5,
-              top: -2.5,
-              right: -2.5,
-              bottom: -2.5,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(corner + 2.5),
-                    border: Border.all(color: Colors.black, width: 3),
-                  ),
-                ),
-              ),
-            ),
-          ],
         ],
     );
     return Focus(
@@ -166,10 +151,8 @@ class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
       canRequestFocus: false,
       skipTraversal: true,
       includeSemantics: false,
-      // Plain Stack + bordered boxes outside the child's bounds: no
-      // painter, no clip, nothing that can cover or hide the child.
-      // White outer line reads on dark glass/backdrop, black inner line
-      // reads on the yellow fill; both cannot vanish at once.
+      // Plain Stack + one thin bordered box outside the child's bounds:
+      // no painter, no clip, nothing that can cover or hide the child.
       child: stack,
     );
   }

@@ -310,7 +310,7 @@ class _TvRailItemState extends State<_TvRailItem> {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: _focused ? widget.accent : Colors.transparent,
-                  width: 2,
+                  width: 1.5,
                 ),
               ),
               child: Column(

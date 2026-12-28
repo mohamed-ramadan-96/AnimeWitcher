@@ -368,7 +368,7 @@ class _ContinueWatchingSectionState
                         (states) => states.contains(WidgetState.focused)
                             ? BorderSide(
                                 color: Theme.of(context).colorScheme.primary,
-                                width: 3,
+                                width: 1.5,
                               )
                             : null,
                       )

@@ -272,7 +272,7 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
                   : Colors.transparent,
               border: Border.all(
                 color: _isFocused ? colors.primary : Colors.transparent,
-                width: effectiveIsTv ? 3 : 2,
+                width: effectiveIsTv ? 1.5 : 2,
               ),
             ),
             child: InkWell(
@@ -300,7 +300,7 @@ class _AppSideMenuButtonState extends State<AppSideMenuButton> {
           : colors.surfaceContainerHighest.withValues(alpha: 0.7),
       shape: CircleBorder(
         side: effectiveIsTv && _isFocused
-            ? BorderSide(color: colors.primary, width: 3)
+            ? BorderSide(color: colors.primary, width: 1.5)
             : BorderSide(color: foreground.withValues(alpha: 0.12)),
       ),
       clipBehavior: Clip.antiAlias,
@@ -1247,7 +1247,7 @@ class _SideMenuRowState extends State<_SideMenuRow> {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isTv && _isFocused ? accent : Colors.transparent,
-              width: isTv ? 3 : 0,
+              width: isTv ? 1.5 : 0,
             ),
           ),
           child: Material(

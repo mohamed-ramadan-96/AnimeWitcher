@@ -381,7 +381,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
       borderRadius: BorderRadius.circular(12),
       borderSide: BorderSide(
         color: colorScheme.primary,
-        width: context.isTv ? 3 : 2,
+        width: context.isTv ? 1.5 : 2,
       ),
     );
 

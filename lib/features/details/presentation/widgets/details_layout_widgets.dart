@@ -1043,7 +1043,7 @@ class _LanguageButtonState extends State<_LanguageButton> {
                           : Colors.transparent),
                 // Constant width on TV so focus does not grow the button
                 // and shift its neighbours in the Wrap.
-                width: context.isTv ? 3 : (_isFocused ? 2 : 1),
+                width: context.isTv ? 1.5 : (_isFocused ? 2 : 1),
               ),
             ),
             child: Text(

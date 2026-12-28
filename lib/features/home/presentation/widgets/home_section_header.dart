@@ -177,7 +177,7 @@ class HomeViewAllButton extends StatelessWidget {
           ? ButtonStyle(
               side: WidgetStateProperty.resolveWith(
                 (states) => states.contains(WidgetState.focused)
-                    ? BorderSide(color: primary, width: 3)
+                    ? BorderSide(color: primary, width: 1.5)
                     : null,
               ),
               backgroundColor: WidgetStateProperty.resolveWith(

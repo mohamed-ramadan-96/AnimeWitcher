@@ -1952,7 +1952,7 @@ class _MenuRowState extends State<_MenuRow> {
             ? BoxDecoration(
                 color: scheme.primary.withValues(alpha: 0.38),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: scheme.primary, width: 2),
+                border: Border.all(color: scheme.primary, width: 1.5),
               )
             : selected
             ? BoxDecoration(

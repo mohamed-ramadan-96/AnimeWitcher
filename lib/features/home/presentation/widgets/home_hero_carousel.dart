@@ -572,7 +572,7 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
                           border: _isFocusHighlighted
                               ? Border.all(
                                   color: Theme.of(context).colorScheme.primary,
-                                  width: 2.5,
+                                  width: 1.5,
                                 )
                               : null,
                         ),
@@ -590,7 +590,7 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
                           border: _isFocusHighlighted
                               ? Border.all(
                                   color: Theme.of(context).colorScheme.primary,
-                                  width: 2.5,
+                                  width: 1.5,
                                 )
                               : null,
                         ),
@@ -1431,7 +1431,7 @@ class _HeroPlayButtonState extends State<_HeroPlayButton> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
             side: showRing
-                ? BorderSide(color: primary, width: 3)
+                ? BorderSide(color: primary, width: 1.5)
                 : BorderSide.none,
           ),
           clipBehavior: Clip.antiAlias,

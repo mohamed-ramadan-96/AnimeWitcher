@@ -634,6 +634,9 @@ class MultimediaCard extends StatelessWidget {
             focusNode: focusNode,
             scaleFactor: 1.05,
             retainChildOnScale: true,
+            focusRingAspectRatio: MultimediaCardLayout.posterAspectRatio(
+              isPortrait: isPortrait,
+            ),
             flightSourceRegistry: flightSourceRegistry,
             flightSourceIdentity: flightSourceRegistry == null
                 ? null

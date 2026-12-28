@@ -730,7 +730,7 @@ class _PlayerActionButtonState extends State<PlayerActionButton> {
                   border: showTvFocusRing
                       ? Border.all(
                           color: Theme.of(context).colorScheme.primary,
-                          width: 2,
+                          width: 1.5,
                         )
                       : null,
                   boxShadow: showTvFocusRing

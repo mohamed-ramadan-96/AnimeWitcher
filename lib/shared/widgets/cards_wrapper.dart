@@ -26,6 +26,16 @@ class CardsWrapper extends StatefulWidget {
   /// carousel anchor is its one stop, not the full-bleed slide under it.
   final bool focusable;
   final BorderRadius? borderRadius;
+
+  /// TV focus ring hugs only the top portion of the card with this
+  /// width/height aspect (the poster), leaving the caption below it
+  /// outside the ring. Null rings the whole card.
+  final double? focusRingAspectRatio;
+
+  /// TV focus ring stops this far above the card's bottom edge (the
+  /// caption height), for cards whose image height is not a fixed
+  /// aspect of the width. Ignored when [focusRingAspectRatio] is set.
+  final double focusRingBottomInset;
   final FocusNode? focusNode;
   final CardFlightSourceRegistry? flightSourceRegistry;
   final Object? flightSourceIdentity;
@@ -42,6 +52,8 @@ class CardsWrapper extends StatefulWidget {
     this.autoFocus = false,
     this.focusable = true,
     this.borderRadius,
+    this.focusRingAspectRatio,
+    this.focusRingBottomInset = 0,
     this.focusNode,
     this.flightSourceRegistry,
     this.flightSourceIdentity,
@@ -231,27 +243,63 @@ class _CardsWrapperState extends State<CardsWrapper>
     _updateAnimation();
   }
 
+  bool get _showRing =>
+      _isFocused &&
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+
   BoxDecoration _decoration(BuildContext context) => BoxDecoration(
     borderRadius:
         widget.borderRadius ?? const BorderRadius.all(Radius.circular(12)),
-    border:
-        _isFocused &&
-            FocusManager.instance.highlightMode ==
-                FocusHighlightMode.traditional
+    border: _showRing
         ? Border.all(
             color: Theme.of(context).colorScheme.primary,
-            width: _isTv ? 3 : 2,
+            // Thin on TV: the grow + accent colour carry visibility;
+            // a thick ring covered caption text under the poster.
+            width: _isTv ? 1.5 : 2,
           )
         : null,
   );
 
   Widget _buildCard(BuildContext context) {
     // Foreground decoration: a background border insets the child by its
-    // width, so the poster shrank 6dp and the caption reflowed on focus.
-    final card = Container(
-      foregroundDecoration: _decoration(context),
-      child: widget.child,
-    );
+    // width, so the poster shrank and the caption reflowed on focus.
+    // On TV, cards with a caption ring only the poster area: the ring
+    // is an overlay sized to the image, never over the caption lines.
+    final ringAspect = widget.focusRingAspectRatio;
+    final Widget card;
+    if (_isTv && (ringAspect != null || widget.focusRingBottomInset > 0)) {
+      card = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          widget.child,
+          if (_showRing)
+            Positioned.fill(
+              bottom: widget.focusRingBottomInset,
+              child: IgnorePointer(
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: constraints.maxWidth,
+                      height: ringAspect == null
+                          ? constraints.maxHeight
+                          : constraints.maxWidth / ringAspect,
+                      child: DecoratedBox(
+                        decoration: _decoration(context),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    } else {
+      card = Container(
+        foregroundDecoration: _decoration(context),
+        child: widget.child,
+      );
+    }
     final animation = _scaleAnimation;
     if (animation == null) return card;
     return ScaleTransition(scale: animation, child: card);

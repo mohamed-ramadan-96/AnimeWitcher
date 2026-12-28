@@ -1601,7 +1601,7 @@ BoxDecoration _panelRowDecoration({
     borderRadius: BorderRadius.circular(8),
     border: Border.all(
       color: focusedOnTv ? accent : Colors.transparent,
-      width: 2,
+      width: 1.5,
     ),
     boxShadow: focusedOnTv
         ? [BoxShadow(color: accent.withValues(alpha: 0.35), blurRadius: 12)]

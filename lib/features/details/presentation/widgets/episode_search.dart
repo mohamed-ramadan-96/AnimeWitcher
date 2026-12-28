@@ -195,7 +195,7 @@ class _EpisodeSearchButtonState extends State<EpisodeSearchButton> {
           color: _open && _focusNode.hasFocus
               ? colors.primary
               : colors.onSurfaceVariant.withValues(alpha: 0.12),
-          width: _open && _focusNode.hasFocus && context.isTv ? 3 : 1,
+          width: _open && _focusNode.hasFocus && context.isTv ? 1.5 : 1,
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: height),

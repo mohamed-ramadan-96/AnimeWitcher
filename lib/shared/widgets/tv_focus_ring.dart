@@ -2,14 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../../core/utils/responsive_breakpoints.dart';
 
-/// Double-outline focus ring for TV controls whose own focus overlay is
+/// Thin single focus ring for TV controls whose own focus overlay is
 /// invisible at couch distance (glass icon buttons, the search field).
 ///
-/// Same treatment as the details page ring: a white outer line reads on
-/// dark glass/backdrop, a black inner line reads on the yellow accent;
-/// both cannot vanish at once. Painted outside the child's bounds with
-/// plain bordered boxes — no painter, no clip. Inert off TV, so phone
-/// and desktop layouts are untouched.
+/// One 1.5px accent line hugging just outside the child's bounds —
+/// visible from the sofa via the accent colour, without the bulk of
+/// the old double outline. No painter, no clip, no layout shift.
+/// Inert off TV, so phone and desktop layouts are untouched.
 class TvFocusRing extends StatelessWidget {
   const TvFocusRing({
     super.key,
@@ -37,21 +36,7 @@ class TvFocusRing extends StatelessWidget {
           fit: StackFit.passthrough,
           children: [
             child,
-            if (show) ...[
-              Positioned.fill(
-                left: -5,
-                top: -5,
-                right: -5,
-                bottom: -5,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(corner + 5),
-                      border: Border.all(color: Colors.white, width: 3),
-                    ),
-                  ),
-                ),
-              ),
+            if (show)
               Positioned.fill(
                 left: -2,
                 top: -2,
@@ -61,12 +46,14 @@ class TvFocusRing extends StatelessWidget {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(corner + 2),
-                      border: Border.all(color: Colors.black, width: 2.5),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.primary,
+                        width: 1.5,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ],
           ],
         );
       },
