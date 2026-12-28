@@ -101,17 +101,8 @@ class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
       ),
     );
     final show = _focused && isTv;
-    Widget child = widget.child;
-    if (widget.scaleOnFocus) {
-      child = AnimatedScale(
-        scale: show ? 1.05 : 1.0,
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOutCubic,
-        child: child,
-      );
-    }
     final corner = widget.borderRadius.topLeft.x;
-    final stack = Stack(
+    Widget stack = Stack(
         // Passthrough on TV: the child receives the slot's constraints
         // directly, so a control in a tight/expanded slot fills it and
         // the ring spans exactly the visible control. The default loose
@@ -123,7 +114,7 @@ class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
         fit: isTv ? StackFit.passthrough : StackFit.loose,
         clipBehavior: Clip.none,
         children: [
-          child,
+          widget.child,
           if (show)
             Positioned.fill(
               left: -2,
@@ -146,6 +137,19 @@ class _DetailsTvFocusRingState extends ConsumerState<DetailsTvFocusRing> {
             ),
         ],
     );
+    if (widget.scaleOnFocus) {
+      // Scale the ring with the child, not the child alone: scaling only
+      // the child grew a wide pill ~2.5% past each end while the ring
+      // stayed at its unscaled -2 inset, so the ring fell *inside* the
+      // pill's left/right edges (the double edge in the user's photo).
+      // One transform over both keeps the ring hugging the pill exactly.
+      stack = AnimatedScale(
+        scale: show ? 1.05 : 1.0,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
+        child: stack,
+      );
+    }
     return Focus(
       focusNode: _node,
       canRequestFocus: false,
