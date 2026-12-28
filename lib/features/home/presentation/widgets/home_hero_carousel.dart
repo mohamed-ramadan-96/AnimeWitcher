@@ -887,7 +887,9 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
         !isDesktop &&
         ResponsiveBreakpoints.isHandset(context) &&
         size.height > size.width;
-    final bleed = isPortraitPhone ? 0.0 : 60.0;
+    // TV gets less bleed: the overdraw box is what cover-crops the
+    // backdrop, and 60 top+bottom cut faces on the shorter hero.
+    final bleed = isPortraitPhone ? 0.0 : _isTv ? 30.0 : 60.0;
 
     // The layers themselves do not change when the parent scrolls. Keeping
     // these widget instances avoids rebuilding providers and rich text on
@@ -920,6 +922,8 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
           malId: movie.artworkLookupMalId,
           title: movie.artworkLookupTitle,
           fit: BoxFit.cover,
+          // Anchor above centre on TV so faces survive the crop.
+          alignment: _isTv ? const Alignment(0, -0.35) : Alignment.center,
           memCacheWidth: decodeWidth,
           filterQuality: FilterQuality.medium,
           placeholder: (_) => blank(),
@@ -931,6 +935,9 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
                   imageUrl: poster,
                   cacheManager: posterCacheManager,
                   fit: BoxFit.cover,
+                  alignment: _isTv
+                      ? const Alignment(0, -0.35)
+                      : Alignment.center,
                   memCacheWidth: decodeWidth,
                   filterQuality: FilterQuality.medium,
                   fadeInDuration: const Duration(milliseconds: 120),
@@ -1043,7 +1050,7 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
             Positioned(
               left: safe.left + captionInset,
               right: safe.right + captionInset,
-              bottom: _isTv ? 14 : 48,
+              bottom: _isTv ? 18 : 48,
               child: Transform.translate(
                 offset: Offset(0, contentOffset),
                 child: interactiveContent,
@@ -1290,8 +1297,8 @@ class _HomeHeroCarouselState extends ConsumerState<HomeHeroCarousel>
     bool isDesktop = false,
     bool compactLandscape = false,
   }) {
-    final logoHeight = _isTv ? 44.0 : compactLandscape ? 88.0 : 140.0;
-    final logoWidth = _isTv ? 160.0 : compactLandscape ? 220.0 : 300.0;
+    final logoHeight = _isTv ? 56.0 : compactLandscape ? 88.0 : 140.0;
+    final logoWidth = _isTv ? 190.0 : compactLandscape ? 220.0 : 300.0;
     final path = Uri.tryParse(logoUrl)?.path.toLowerCase();
     if (path?.endsWith('.svg') == true) {
       return SvgPicture.network(

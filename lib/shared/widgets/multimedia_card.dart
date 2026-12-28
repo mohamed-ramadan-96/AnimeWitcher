@@ -541,7 +541,7 @@ class MultimediaCard extends StatelessWidget {
       color: isLight
           ? const Color(0xFF111111)
           : Colors.white.withValues(alpha: 0.92),
-      fontSize: sizes.title,
+      fontSize: tvRail ? 13 : sizes.title,
       fontWeight: FontWeight.w600,
       height: MultimediaCardLayout.animeCaptionLineHeight,
     );
@@ -710,12 +710,19 @@ class MultimediaCard extends StatelessWidget {
         MediaQuery.textScalerOf(context)
                 .scale(MultimediaCardLayout.airingBadgeFontSize) >=
             MultimediaCardLayout.largeAiringBadgeFontSize;
+    // TV rail cards are wide but short: the phone-size badge covered
+    // most of the artwork, so it shrinks there.
     return Container(
-      constraints: countdown ? null : const BoxConstraints(maxWidth: 108),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      constraints: countdown
+          ? null
+          : BoxConstraints(maxWidth: tvRail ? 96 : 108),
+      padding: EdgeInsets.symmetric(
+        horizontal: tvRail ? 5 : 6,
+        vertical: tvRail ? 2 : 3,
+      ),
       decoration: BoxDecoration(
         color: colors.primary,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(tvRail ? 5 : 6),
       ),
       child: Text(
         text,
@@ -725,7 +732,11 @@ class MultimediaCard extends StatelessWidget {
         textAlign: countdown ? TextAlign.start : null,
         style: TextStyle(
           color: colors.onPrimary,
-          fontSize: countdown ? MultimediaCardLayout.airingBadgeFontSize : 11,
+          fontSize: countdown
+              ? MultimediaCardLayout.airingBadgeFontSize
+              : tvRail
+              ? 9.5
+              : 11,
           height: countdown ? null : 1.1,
           fontWeight: countdown ? FontWeight.w700 : FontWeight.w800,
         ),

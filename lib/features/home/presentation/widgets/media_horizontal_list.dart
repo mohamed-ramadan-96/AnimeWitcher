@@ -407,7 +407,7 @@ class _TvFocusInfoState extends State<_TvFocusInfo> {
             Positioned(
               left: 0,
               right: 0,
-              bottom: 21,
+              bottom: 23,
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: const BoxDecoration(
