@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderBox;
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
@@ -20,6 +21,7 @@ import 'package:animewitcher/shared/widgets/app_side_menu.dart';
 import 'package:animewitcher/shared/widgets/phone_fixed_side_menu.dart';
 import 'package:animewitcher/shared/widgets/apple_liquid_glass.dart';
 import 'package:animewitcher/shared/widgets/custom_bottom_nav.dart';
+import 'tv_side_rail_entry.dart';
 
 import '../../core/utils/responsive_breakpoints.dart';
 import '../../features/settings/presentation/general_settings_provider.dart';
@@ -405,6 +407,65 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     return true;
   }
 
+  /// Directional entry into the TV side rail: the arrow toward the rail
+  /// from the content edge nearest it, in addition to the jump key.
+  /// Content with its own traversal (home rails/coordinator) calls this
+  /// through [TvSideRailEntry] at its rail-side edge; the shell key
+  /// handler below covers everything else geometrically. Same guards as
+  /// the jump key — never from a text field (caret movement), the open
+  /// side menu, or a pushed route (details, player, a dialog) — and the
+  /// content node is remembered so the arrow back out of the rail (or
+  /// Back) returns exactly there.
+  bool _enterSideRail({
+    required int currentIndex,
+    required List<TaskbarDestination> destinations,
+  }) {
+    if (!_isTv) return false;
+    if (ModalRoute.isCurrentOf(context) == false) return false;
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null || _isDockNode(primary)) return false;
+    if (primary.context?.widget is EditableText ||
+        primary.context?.findAncestorWidgetOfExactType<EditableText>() !=
+            null ||
+        primary.context?.findAncestorWidgetOfExactType<AppSideMenuPanel>() !=
+            null) {
+      return false;
+    }
+    final targetBranch =
+        destinations.any(
+          (destination) => destination.branchIndex == currentIndex,
+        )
+        ? currentIndex
+        : destinations.first.branchIndex;
+    final target = _dockNodeFor(targetBranch);
+    // The rail is focus-excluded while the side menu is open.
+    if (!target.canRequestFocus) return false;
+    _contentFocusBeforeDock = primary;
+    target.requestFocus();
+    return true;
+  }
+
+  /// Whether [node] sits at the content edge nearest the rail, for the
+  /// shell-level directional entry. Full-width rows (settings, downloads)
+  /// are excluded by the width cap: their arrow toward the rail is not
+  /// an edge press, and geometric traversal owns it.
+  bool _atRailSideContentEdge(FocusNode node, {required bool isRtl}) {
+    final renderObject = node.context?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return false;
+    final rect = renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final contentWidth = screenWidth - TvSideRail.width;
+    if (rect.width > contentWidth * 0.6) return false;
+    // The rail takes the reading-start edge: right in RTL, left in LTR.
+    // Content insets (16–24) put the edge card's side within this slack
+    // of the content boundary; anything further in has a neighbour
+    // between it and the rail.
+    const slack = 64.0;
+    return isRtl
+        ? rect.right >= screenWidth - TvSideRail.width - slack
+        : rect.left <= TvSideRail.width + slack;
+  }
+
   /// The navigation-bar button and the way back out of the dock.
   ///
   /// Key events bubble up from the focused descendant, so a control that
@@ -491,6 +552,33 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
         if (next != index && cells[next].canRequestFocus) {
           cells[next].requestFocus();
         }
+        return KeyEventResult.handled;
+      }
+    }
+
+    // Directional rail entry for content without its own edge handling:
+    // an arrow toward the rail that no descendant consumed, pressed on
+    // the stop at the content edge nearest the rail, enters the rail.
+    // Home rails and the home coordinator consume the arrow at their
+    // edge and call _enterSideRail through TvSideRailEntry instead, so
+    // this never double-fires; text fields, the side menu and pushed
+    // routes are refused inside _enterSideRail. Dock mode never enters
+    // here, so dock traversal is unchanged.
+    if (sideRail &&
+        !_isDockNode(primary) &&
+        primary != null &&
+        (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+            event.logicalKey == LogicalKeyboardKey.arrowRight)) {
+      final isRtl = Directionality.of(context) == TextDirection.rtl;
+      final towardRail = isRtl
+          ? event.logicalKey == LogicalKeyboardKey.arrowRight
+          : event.logicalKey == LogicalKeyboardKey.arrowLeft;
+      if (towardRail &&
+          _atRailSideContentEdge(primary, isRtl: isRtl) &&
+          _enterSideRail(
+            currentIndex: currentIndex,
+            destinations: destinations,
+          )) {
         return KeyEventResult.handled;
       }
     }
@@ -675,30 +763,36 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     // deterministic traversal and Back-returns-to-content gate as the
     // dock. Content is inset by the rail width via _SideRailScaffold.
     if (isTv && tvSideRail) {
-      return ValueListenableBuilder<bool>(
-        valueListenable: _dockReturnAvailable,
-        builder: (context, dockReturn, child) => Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          includeSemantics: false,
-          onKeyEvent: (node, event) => _onShellKey(
-            event,
-            navBarButtonKeyId: navBarButtonKeyId,
-            currentIndex: currentIndex,
-            destinations: taskbarDestinations,
-            sideRail: true,
-          ),
-          child: withSideMenu(child!, dockReturn: dockReturn),
+      return TvSideRailEntry(
+        onEnter: () => _enterSideRail(
+          currentIndex: currentIndex,
+          destinations: taskbarDestinations,
         ),
-        child: _SideRailScaffold(
-          rail: TvSideRail(
-            destinations: taskbarDestinations,
-            currentBranchIndex: currentIndex,
-            onTap: onDestination,
-            focusNodeForBranch: _dockNodeFor,
-            menuFocusNode: _dockMenuFocusNode,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _dockReturnAvailable,
+          builder: (context, dockReturn, child) => Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            includeSemantics: false,
+            onKeyEvent: (node, event) => _onShellKey(
+              event,
+              navBarButtonKeyId: navBarButtonKeyId,
+              currentIndex: currentIndex,
+              destinations: taskbarDestinations,
+              sideRail: true,
+            ),
+            child: withSideMenu(child!, dockReturn: dockReturn),
           ),
-          child: branch,
+          child: _SideRailScaffold(
+            rail: TvSideRail(
+              destinations: taskbarDestinations,
+              currentBranchIndex: currentIndex,
+              onTap: onDestination,
+              focusNodeForBranch: _dockNodeFor,
+              menuFocusNode: _dockMenuFocusNode,
+            ),
+            child: branch,
+          ),
         ),
       );
     }

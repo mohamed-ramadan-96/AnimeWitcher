@@ -328,10 +328,10 @@ class MultimediaCard extends StatelessWidget {
   final FocusNode? focusNode;
   final bool compact;
 
-  /// TV home rail variant: wide 16:9 backdrop card at [widthOverride],
-  /// title-only caption (rating/year move to the focused overlay the
-  /// rail draws). Null/false everywhere else — grids, search, library
-  /// and phone rails are byte-identical to before.
+  /// TV home rail variant: original portrait-poster card at the
+  /// smaller [widthOverride], old title/rating caption, compact
+  /// type and badge. Null/false everywhere else — grids, search,
+  /// library and phone rails are byte-identical to before.
   final double? widthOverride;
   final bool tvRail;
 
@@ -435,9 +435,7 @@ class MultimediaCard extends StatelessWidget {
   }) : _flightIdentity = flightSourceRegistry == null
            ? (item.provider, item.url)
            : multimediaCardFlightIdentity(item),
-       imageUrl = AppImageFallbacks.poster(
-         tvRail ? item.backdropImageUrl : item.posterUrl,
-       ),
+       imageUrl = AppImageFallbacks.poster(item.posterUrl),
        malId = item.artworkLookupMalId,
        lookupTitle = item.artworkLookupTitle,
        manga = item.contentType == MultimediaContentType.manga,
@@ -541,7 +539,7 @@ class MultimediaCard extends StatelessWidget {
       color: isLight
           ? const Color(0xFF111111)
           : Colors.white.withValues(alpha: 0.92),
-      fontSize: tvRail ? 13 : sizes.title,
+      fontSize: sizes.title,
       fontWeight: FontWeight.w600,
       height: MultimediaCardLayout.animeCaptionLineHeight,
     );
@@ -710,8 +708,8 @@ class MultimediaCard extends StatelessWidget {
         MediaQuery.textScalerOf(context)
                 .scale(MultimediaCardLayout.airingBadgeFontSize) >=
             MultimediaCardLayout.largeAiringBadgeFontSize;
-    // TV rail cards are wide but short: the phone-size badge covered
-    // most of the artwork, so it shrinks there.
+    // TV rail cards are smaller than the original: the phone-size
+    // badge would cover too much of the poster, so it shrinks there.
     return Container(
       constraints: countdown
           ? null
@@ -1009,19 +1007,6 @@ class MultimediaCard extends StatelessWidget {
       ),
     );
 
-    if (tvRail) {
-      return Padding(
-        padding: padding,
-        child: Text(
-          displayTitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textDirection: TextDirection.ltr,
-          textAlign: TextAlign.left,
-          style: titleTextStyle,
-        ),
-      );
-    }
     return Padding(
       padding: padding,
       child: Directionality(

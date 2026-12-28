@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/services.dart';
 
 import '../../core/utils/responsive_breakpoints.dart';
+import 'tv_side_rail_entry.dart';
 
 /// Marks a rail's subtree so a page-level D-pad coordinator (Home) can
 /// treat the whole rail as one row instead of guessing from card rects,
@@ -295,16 +296,26 @@ class _PagedRailState extends State<PagedRail> {
     // End of the built stops: reveal the next card if the rail can still
     // scroll that way, otherwise stay put. Either way the key is consumed
     // so focus cannot escape into the row above or below.
+    var canReveal = false;
     if (_controller.hasClients) {
       final position = _controller.position;
       final axisIsLeft = position.axisDirection == AxisDirection.left;
-      final canReveal = arrowLeft == axisIsLeft
+      canReveal = arrowLeft == axisIsLeft
           ? position.pixels < position.maxScrollExtent - 1
           : position.pixels > position.minScrollExtent + 1;
       if (canReveal) {
         _revealNextStop(current: primary, step: step, revealLeft: arrowLeft)
             .ignore();
       }
+    }
+    // At the rail's reading-start edge (rightmost poster in RTL,
+    // leftmost in LTR) with nothing left to reveal that way, the arrow
+    // toward the TV side rail enters it — the same edge the rail sits
+    // on. In dock mode there is no TvSideRailEntry scope, and on a
+    // pushed page (details) the shell refuses, so the key stays
+    // consumed exactly as before.
+    if (!canReveal && step < 0) {
+      TvSideRailEntry.tryEnter(context);
     }
     return KeyEventResult.handled;
   }

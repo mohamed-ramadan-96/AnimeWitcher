@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/notification_service.dart';
 
 import 'package:animewitcher/shared/widgets/app_side_menu.dart';
+import 'package:animewitcher/shared/widgets/tv_side_rail_entry.dart';
 import 'package:animewitcher/core/navigation/taskbar_destination.dart';
 import 'package:animewitcher/core/navigation/home_tab_reselection.dart';
 
@@ -872,6 +873,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             final next = at + (arrowLeft ? -1 : 1);
             if (at >= 0 && next >= 0 && next < sorted.length) {
               sorted[next].requestFocus();
+            } else if (at >= 0) {
+              // Row edge: the arrow toward the TV side rail (Right from
+              // the rightmost stop in RTL, Left from the leftmost in
+              // LTR) enters the rail. No scope in dock mode, so this
+              // is inert there; rails proper handle their own edge in
+              // PagedRail before this handler runs.
+              final isRtl = Directionality.of(context) == TextDirection.rtl;
+              if (arrowLeft != isRtl) {
+                TvSideRailEntry.tryEnter(context);
+              }
             }
           }
         }
@@ -1906,8 +1917,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final (:cardWidth, :listHeight, :spacing, :horizontalPadding) =
         homePosterRailLayout(
           context,
-          isPortrait: !context.isTv,
-          tvLandscape: context.isTv,
+          isPortrait: true,
+          tvRail: context.isTv,
         );
 
     return Directionality(

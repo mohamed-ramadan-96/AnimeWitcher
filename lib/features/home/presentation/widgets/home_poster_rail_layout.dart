@@ -6,13 +6,12 @@ import '../../../../shared/widgets/multimedia_card.dart';
 
 /// Keeps Home's loading shimmer and its ready poster rails the same size.
 ///
-/// On TV ([tvLandscape]) rails are wide 16:9 backdrop cards, ~5.9
-/// visible across a 960-wide logical screen (card ~147 wide — the
-/// first density pass at 8.5/row made cards and their episode badges
-/// unreadable from the couch), tight gaps, title-only caption. Gated
-/// by the caller on the leanback profile (context.isTv records it);
-/// the 960x540 TV is compact, so size breakpoints must never decide
-/// this.
+/// On TV ([tvRail]) rails keep the original portrait-poster card
+/// shape, just smaller: ~6.25 visible across a 960-wide logical
+/// screen (card ~138 wide), tight gaps. The wide 16:9 card pass was
+/// rejected on device. Gated by the caller on the leanback profile
+/// (context.isTv records it); the 960x540 TV is compact, so size
+/// breakpoints must never decide this.
 ({
   double cardWidth,
   double listHeight,
@@ -22,19 +21,22 @@ import '../../../../shared/widgets/multimedia_card.dart';
 homePosterRailLayout(
   BuildContext context, {
   required bool isPortrait,
-  bool tvLandscape = false,
+  bool tvRail = false,
 }) {
-  if (tvLandscape) {
+  if (tvRail) {
     const spacing = 10.0;
     const horizontalPadding = 16.0;
     final width = MediaQuery.sizeOf(context).width;
-    // ~5.9 cards visible: six readable cards, the last one peeking
-    // at the edge invites scrolling.
-    final cardWidth = (width - horizontalPadding * 2) / 5.9 - spacing;
+    // ~6.25 portrait cards visible: six readable posters, the last
+    // one peeking at the edge invites scrolling.
+    final cardWidth = (width - horizontalPadding * 2) / 6.25 - spacing;
     return (
       cardWidth: cardWidth,
-      // 16:9 artwork + one title line (6 top pad + 13*1.2).
-      listHeight: cardWidth * 9 / 16 + 23,
+      // Same portrait poster + caption extent as the old card.
+      listHeight: MultimediaCardLayout.listHeight(
+        cardWidth,
+        isPortrait: true,
+      ),
       spacing: spacing,
       horizontalPadding: horizontalPadding,
     );

@@ -26,11 +26,11 @@ class HomeHeroFrame extends ConsumerWidget {
         !isWide &&
         ResponsiveBreakpoints.isHandset(context) &&
         size.height > size.width;
-    // TV: ~40% of the screen. The 27% slim banner cropped the
-    // backdrop to a sliver (faces cut); the desktop 60% showcase
-    // left no room for rows. 40% keeps both.
+    // TV: ~52% of the screen — bigger hero per user verdict (27%
+    // and 40% both cropped the backdrop too much), still short of
+    // the desktop 60% showcase so rows peek below.
     final height = isTv
-        ? size.height * 0.40
+        ? size.height * 0.52
         : context.isDesktop
         ? size.height * (isCompactLandscape ? 0.72 : 0.60)
         : isCompactLandscape
