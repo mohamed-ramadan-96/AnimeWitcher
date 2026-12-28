@@ -309,6 +309,7 @@ Widget buildDetailsHeroPrimaryPill({
   Key? materialKey,
   bool autofocus = false,
   FocusNode? focusNode,
+  Color? ringColor,
 }) => CardFlightSource(
   child: Semantics(
     button: true,
@@ -320,7 +321,7 @@ Widget buildDetailsHeroPrimaryPill({
     child: Builder(
       builder: (context) => DetailsTvFocusRing(
         borderRadius: BorderRadius.circular(kDetailsHeroActionHeight / 2),
-        ringColor: Theme.of(context).colorScheme.onPrimary,
+        ringColor: ringColor ?? Theme.of(context).colorScheme.onPrimary,
         scaleOnFocus: true,
         child: Material(
           key: materialKey,
@@ -400,6 +401,9 @@ class DetailsHeroPlayPill extends ConsumerWidget {
     return buildDetailsHeroPrimaryPill(
       label: label,
       background: colors.primary,
+      // White ring on the yellow play pill (user request); other
+      // elements keep the accent/onPrimary ring.
+      ringColor: Colors.white,
       autofocus: autofocus,
       focusNode: focusNode,
       onTap: ready
