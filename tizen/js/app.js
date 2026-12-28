@@ -616,8 +616,8 @@ function moveHome(dx, dy) {
   if (!homeRows.length) return;
   if (focus.zone === 'top') {
     if (dy > 0) { focus.zone = 'rows'; }
-    else if (dx) {  /* RTL: visual left = next button */
-      topFocus = Math.max(0, Math.min(TOP_BTNS.length - 1, topFocus + dx));
+    else if (dx) {  /* TOP_BTNS index grows visually right; dx>0 = Left */
+      topFocus = Math.max(0, Math.min(TOP_BTNS.length - 1, topFocus - dx));
     }
     applyHomeFocus();
     return;
@@ -805,6 +805,8 @@ function openSearch() {
 }
 function buildKeyboard() {
   var wrap = $('keyboard');
+  /* Arabic keys read right-to-left; English keys left-to-right. */
+  wrap.style.direction = search.lang === 'ar' ? 'rtl' : 'ltr';
   wrap.innerHTML = '';
   search.keyEls = kbRows().map(function (row) {
     var rowEl = document.createElement('div');
@@ -964,11 +966,17 @@ function moveSearch(dx, dy) {
       applySearchFocus(); return;
     }
     var rows = kbRows();
-    if (dx > 0 && search.kbCol >= rows[search.kbRow].length - 1 && search.items.length) {
+    /* Results sit visually left of the keyboard. Arabic kb: left edge is
+       the last column; English kb (LTR): left edge is column 0. */
+    var atLeftEdge = search.lang === 'ar'
+      ? search.kbCol >= rows[search.kbRow].length - 1
+      : search.kbCol <= 0;
+    if (dx > 0 && atLeftEdge && search.items.length) {
       search.zone = 'results';  /* visual left edge -> results grid */
     } else {
-      /* RTL keyboard: visual left = next key */
-      search.kbCol += dx;
+      /* dx>0 = physical Left. Arabic kb col grows visually left;
+         English kb col grows visually right. */
+      search.kbCol += search.lang === 'ar' ? dx : -dx;
       search.kbRow += dy;
     }
   } else {
@@ -3108,8 +3116,8 @@ document.addEventListener('keydown', function (e) {
   }
   if (loginVisible()) {
     if (k === KEY.BACK) closeLogin();
-    else if (k === KEY.LEFT) moveLogin(1, 0);   /* RTL: visual left = next */
-    else if (k === KEY.RIGHT) moveLogin(-1, 0);
+    else if (k === KEY.LEFT) moveLogin(-1, 0);  /* login rows are LTR */
+    else if (k === KEY.RIGHT) moveLogin(1, 0);
     else if (k === KEY.DOWN) moveLogin(0, 1);
     else if (k === KEY.UP) moveLogin(0, -1);
     else if (k === KEY.ENTER) pressLogin();
